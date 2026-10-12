@@ -1,0 +1,16 @@
+tags
+/openhttp
+/test_openhttp
+/test_openhttp_stress
+/openhttp_bench
+/bench_openhttp
+/fuzz_openhttp
+/libopenhttp.a
+*.o
+/build/
+/cmake-build-*/
+/.fuzz-corpus/
+crash-*
+leak-*
+timeout-*
+CMakeUserPresets.json
