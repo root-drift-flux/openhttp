@@ -1,0 +1,122 @@
+#ifndef OPENHTTP_H
+#define OPENHTTP_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Opaque incremental HTTP/1.1 request parser. */
+typedef struct oh_parser oh_parser;
+
+typedef enum {
+    OH_OK = 0,
+    OH_INCOMPLETE = 1,
+    OH_INVALID_ARGUMENT = -1,
+    OH_OUT_OF_MEMORY = -2,
+    OH_SYNTAX_ERROR = -3,
+    OH_LIMIT_EXCEEDED = -4,
+    OH_ABORTED = -5
+} oh_status;
+
+typedef struct {
+    oh_status code;
+    uint64_t offset; /* Zero-based absolute input stream byte offset. */
+} oh_error;
+
+typedef struct {
+    uint32_t max_request_line;       /* Bytes excluding CRLF; 0 = default. */
+    uint32_t max_header_line;        /* Bytes excluding CRLF; 0 = default. */
+    uint32_t max_header_count;       /* Headers and trailers; 0 = default. */
+    uint64_t max_total_header_bytes; /* Bytes; 0 = default. */
+    uint64_t max_body_bytes;         /* 0 = default; UINT64_MAX = unlimited. */
+} oh_options;
+
+/*
+ * Callback slices are borrowed for the duration of the call only. Strings are
+ * not NUL-terminated and lengths are exact. Returning OH_OK continues;
+ * returning any other value is treated as OH_ABORTED.
+ */
+typedef oh_status (*oh_request_fn)(void *context, const char *method,
+                                   size_t method_len, const char *target,
+                                   size_t target_len, const char *version,
+                                   size_t version_len);
+
+typedef oh_status (*oh_header_fn)(void *context, const char *name,
+                                  size_t name_len, const char *value,
+                                  size_t value_len);
+
+typedef oh_status (*oh_headers_complete_fn)(void *context,
+                                            uint64_t content_length,
+                                            int chunked);
+
+typedef oh_status (*oh_body_fn)(void *context, const char *data, size_t len);
+
+typedef oh_status (*oh_message_complete_fn)(void *context);
+
+typedef struct {
+    oh_request_fn on_request;                   /* Required. */
+    oh_header_fn on_header;                     /* Optional. */
+    oh_headers_complete_fn on_headers_complete; /* Required. */
+    oh_body_fn on_body;                         /* Optional. */
+    oh_message_complete_fn on_message_complete; /* Required. */
+    oh_header_fn on_trailer;                    /* Optional. */
+    void *context; /* Used when the create context argument is NULL. */
+} oh_callbacks;
+
+/* Returns a stable string; unknown status values return "unknown status". */
+const char *oh_status_string(oh_status status);
+
+/*
+ * Creates a parser and copies options and callbacks. options may be NULL for
+ * defaults. out_parser must be non-NULL; out_error may be NULL. Required
+ * callbacks must be non-NULL. On failure *out_parser is NULL, out_error (when
+ * non-NULL) records the failure, and no memory is leaked. The callback context
+ * is the context argument when non-NULL, otherwise callbacks->context.
+ */
+oh_status oh_parser_create(const oh_options *options,
+                           const oh_callbacks *callbacks, void *context,
+                           oh_parser **out_parser, oh_error *out_error);
+
+/* Frees the parser. Passing NULL is allowed. */
+void oh_parser_destroy(oh_parser *parser);
+
+/*
+ * Consumes input in order and invokes callbacks synchronously. data may be
+ * NULL only when size is 0. Returns OH_OK when all bytes are consumed, or the
+ * recorded failure status. After a failure, further feed calls return the
+ * same failure until reset or destroy. Invalid arguments do not change state.
+ */
+oh_status oh_parser_feed(oh_parser *parser, const void *data, size_t size);
+
+/*
+ * Returns OH_OK when between messages, OH_INCOMPLETE when a message or line is
+ * unfinished, or the stored failure status when the parser has failed.
+ * Returns OH_INVALID_ARGUMENT when parser is NULL.
+ */
+oh_status oh_parser_finish(oh_parser *parser);
+
+/*
+ * Restores the initial state and resets the stream offset and error. Retains
+ * buffers, options, callbacks, and context. Passing NULL is allowed. Calling
+ * reset from inside a callback is unsupported.
+ */
+void oh_parser_reset(oh_parser *parser);
+
+/*
+ * Returns OH_OK and writes the recorded error, or OH_INVALID_ARGUMENT when
+ * parser or out_error is NULL. When the parser has not failed, out_error
+ * receives OH_OK and the bytes consumed so far.
+ */
+oh_status oh_parser_error(const oh_parser *parser, oh_error *out_error);
+
+/* Returns the bytes consumed so far, or 0 when parser is NULL. */
+uint64_t oh_parser_bytes_consumed(const oh_parser *parser);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
