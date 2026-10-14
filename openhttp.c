@@ -154,6 +154,34 @@ static int is_tchar(unsigned char c)
     }
 }
 
+static int is_ows(unsigned char c)
+{
+    return c == ' ' || c == '\t';
+}
+
+static int is_header_value_char(unsigned char c)
+{
+    return c == '\t' || (c >= 0x20 && c <= 0x7e) || c >= 0x80;
+}
+
+static int ascii_name_equal(const char *name, uint32_t name_len,
+                            const char *literal, size_t literal_len)
+{
+    if ((size_t)name_len != literal_len) {
+        return 0;
+    }
+    for (size_t i = 0; i < literal_len; i++) {
+        unsigned char c = (unsigned char)name[i];
+        if (c >= 'A' && c <= 'Z') {
+            c = (unsigned char)(c - 'A' + 'a');
+        }
+        if (c != (unsigned char)literal[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static oh_status fail(oh_parser *p, oh_status code, uint64_t offset)
 {
     p->state = OH_STATE_FAILED;
@@ -237,6 +265,72 @@ static oh_status process_request_byte(oh_parser *p, unsigned char c)
     p->line[p->line_len] = (char)c;
     p->line_len++;
     p->total_header_bytes++;
+    return OH_OK;
+}
+
+static oh_status process_header_byte(oh_parser *p, unsigned char c)
+{
+    uint64_t offset = p->bytes_consumed;
+
+    if (p->line_len == 0) {
+        p->line_start = offset;
+        if (p->header_count >= p->options.max_header_count) {
+            return fail(p, OH_LIMIT_EXCEEDED, offset);
+        }
+    }
+    if (p->line_len >= p->options.max_header_line ||
+        p->total_header_bytes >= p->options.max_total_header_bytes) {
+        return fail(p, OH_LIMIT_EXCEEDED, offset);
+    }
+
+    if (!p->has_colon) {
+        if (c == ':') {
+            if (p->line_len == 0) {
+                return fail(p, OH_SYNTAX_ERROR, offset);
+            }
+            p->header_name_len = p->line_len;
+            p->has_colon = 1;
+        } else if (!is_tchar(c)) {
+            return fail(p, OH_SYNTAX_ERROR, offset);
+        }
+    } else if (!is_header_value_char(c)) {
+        return fail(p, OH_SYNTAX_ERROR, offset);
+    }
+
+    p->line[p->line_len] = (char)c;
+    p->line_len++;
+    p->total_header_bytes++;
+    return OH_OK;
+}
+
+static void header_value_bounds(const oh_parser *p, uint32_t *out_start,
+                                uint32_t *out_end)
+{
+    uint32_t start = p->header_name_len + 1;
+    uint32_t end = p->line_len;
+
+    while (start < end && is_ows((unsigned char)p->line[start])) {
+        start++;
+    }
+    while (end > start && is_ows((unsigned char)p->line[end - 1])) {
+        end--;
+    }
+    *out_start = start;
+    *out_end = end;
+}
+
+static oh_status finish_header_line(oh_parser *p)
+{
+    if (!p->has_colon) {
+        return fail(p, OH_SYNTAX_ERROR, p->cr_offset);
+    }
+    if (ascii_name_equal(p->line, p->header_name_len, "content-length",
+                         sizeof("content-length") - 1) ||
+        ascii_name_equal(p->line, p->header_name_len, "transfer-encoding",
+                         sizeof("transfer-encoding") - 1)) {
+        /* Bodies are not supported until a later stage. */
+        return fail(p, OH_SYNTAX_ERROR, p->line_start);
+    }
     return OH_OK;
 }
 
@@ -434,17 +528,43 @@ oh_status oh_parser_feed(oh_parser *parser, const void *data, size_t size)
                 parser->has_colon = 0;
                 parser->header_name_len = 0;
             } else if (state == OH_STATE_HEADERS) {
-                consume_crlf(parser, &i);
-                if (parser->callbacks.on_headers_complete(
-                        parser->context, 0, 0) != OH_OK) {
-                    return fail(parser, OH_ABORTED, parser->bytes_consumed);
+                if (parser->line_len == 0) {
+                    consume_crlf(parser, &i);
+                    if (parser->callbacks.on_headers_complete(
+                            parser->context, 0, 0) != OH_OK) {
+                        return fail(parser, OH_ABORTED,
+                                    parser->bytes_consumed);
+                    }
+                    if (parser->callbacks.on_message_complete(
+                            parser->context) != OH_OK) {
+                        return fail(parser, OH_ABORTED,
+                                    parser->bytes_consumed);
+                    }
+                    parser->state = OH_STATE_COMPLETE;
+                    parser->line_len = 0;
+                } else {
+                    oh_status status = finish_header_line(parser);
+                    if (status != OH_OK) {
+                        return status;
+                    }
+                    uint32_t value_start;
+                    uint32_t value_end;
+                    header_value_bounds(parser, &value_start, &value_end);
+                    consume_crlf(parser, &i);
+                    parser->header_count++;
+                    if (parser->callbacks.on_header != NULL &&
+                        parser->callbacks.on_header(
+                            parser->context, parser->line,
+                            parser->header_name_len,
+                            parser->line + value_start,
+                            (size_t)(value_end - value_start)) != OH_OK) {
+                        return fail(parser, OH_ABORTED,
+                                    parser->bytes_consumed);
+                    }
+                    parser->line_len = 0;
+                    parser->has_colon = 0;
+                    parser->header_name_len = 0;
                 }
-                if (parser->callbacks.on_message_complete(
-                        parser->context) != OH_OK) {
-                    return fail(parser, OH_ABORTED, parser->bytes_consumed);
-                }
-                parser->state = OH_STATE_COMPLETE;
-                parser->line_len = 0;
             } else {
                 return fail(parser, OH_SYNTAX_ERROR, parser->bytes_consumed);
             }
@@ -467,6 +587,9 @@ oh_status oh_parser_feed(oh_parser *parser, const void *data, size_t size)
         switch (state) {
         case OH_STATE_REQUEST_LINE:
             status = process_request_byte(parser, c);
+            break;
+        case OH_STATE_HEADERS:
+            status = process_header_byte(parser, c);
             break;
         default:
             /* Header fields are not supported in this stage. */
