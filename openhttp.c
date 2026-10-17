@@ -321,15 +321,45 @@ static void header_value_bounds(const oh_parser *p, uint32_t *out_start,
 
 static oh_status finish_header_line(oh_parser *p)
 {
+    uint32_t value_start;
+    uint32_t value_end;
+
     if (!p->has_colon) {
         return fail(p, OH_SYNTAX_ERROR, p->cr_offset);
     }
-    if (ascii_name_equal(p->line, p->header_name_len, "content-length",
-                         sizeof("content-length") - 1) ||
-        ascii_name_equal(p->line, p->header_name_len, "transfer-encoding",
+
+    header_value_bounds(p, &value_start, &value_end);
+
+    if (ascii_name_equal(p->line, p->header_name_len, "transfer-encoding",
                          sizeof("transfer-encoding") - 1)) {
-        /* Bodies are not supported until a later stage. */
+        /* Chunked bodies are not supported until a later stage. */
         return fail(p, OH_SYNTAX_ERROR, p->line_start);
+    }
+    if (ascii_name_equal(p->line, p->header_name_len, "content-length",
+                         sizeof("content-length") - 1)) {
+        if (p->content_length_seen) {
+            return fail(p, OH_SYNTAX_ERROR, p->line_start);
+        }
+        if (value_start == value_end) {
+            return fail(p, OH_SYNTAX_ERROR, p->line_start + p->line_len);
+        }
+        uint64_t value = 0;
+        for (uint32_t i = value_start; i < value_end; i++) {
+            unsigned char c = (unsigned char)p->line[i];
+            if (c < '0' || c > '9') {
+                return fail(p, OH_SYNTAX_ERROR, p->line_start + i);
+            }
+            uint64_t digit = (uint64_t)(c - '0');
+            if (value > (UINT64_MAX - digit) / 10) {
+                return fail(p, OH_SYNTAX_ERROR, p->line_start + i);
+            }
+            value = value * 10 + digit;
+        }
+        if (value > p->options.max_body_bytes) {
+            return fail(p, OH_LIMIT_EXCEEDED, p->line_start + value_start);
+        }
+        p->content_length = value;
+        p->content_length_seen = 1;
     }
     return OH_OK;
 }
@@ -501,6 +531,38 @@ oh_status oh_parser_feed(oh_parser *parser, const void *data, size_t size)
             parser->state = OH_STATE_REQUEST_LINE;
         }
         oh_state state = parser->state;
+
+        if (state == OH_STATE_FIXED_BODY) {
+            size_t remaining = size - i;
+            size_t take = remaining;
+            if (parser->body_remaining < (uint64_t)take) {
+                take = (size_t)parser->body_remaining;
+            }
+            if (take == 0) {
+                return fail(parser, OH_SYNTAX_ERROR, parser->bytes_consumed);
+            }
+            const char *body = (const char *)(bytes + i);
+            parser->body_remaining -= (uint64_t)take;
+            parser->bytes_consumed += (uint64_t)take;
+            i += take;
+
+            if (parser->callbacks.on_body != NULL &&
+                parser->callbacks.on_body(parser->context, body, take) !=
+                    OH_OK) {
+                return fail(parser, OH_ABORTED, parser->bytes_consumed);
+            }
+            if (parser->body_remaining == 0) {
+                if (parser->callbacks.on_message_complete(
+                        parser->context) != OH_OK) {
+                    return fail(parser, OH_ABORTED, parser->bytes_consumed);
+                }
+                parser->state = OH_STATE_COMPLETE;
+                parser->line_len = 0;
+                parser->line_cr = 0;
+            }
+            continue;
+        }
+
         unsigned char c = bytes[i];
 
         if (parser->line_cr) {
@@ -531,16 +593,22 @@ oh_status oh_parser_feed(oh_parser *parser, const void *data, size_t size)
                 if (parser->line_len == 0) {
                     consume_crlf(parser, &i);
                     if (parser->callbacks.on_headers_complete(
-                            parser->context, 0, 0) != OH_OK) {
+                            parser->context, parser->content_length,
+                            parser->chunked) != OH_OK) {
                         return fail(parser, OH_ABORTED,
                                     parser->bytes_consumed);
                     }
-                    if (parser->callbacks.on_message_complete(
-                            parser->context) != OH_OK) {
-                        return fail(parser, OH_ABORTED,
-                                    parser->bytes_consumed);
+                    if (parser->content_length > 0) {
+                        parser->body_remaining = parser->content_length;
+                        parser->state = OH_STATE_FIXED_BODY;
+                    } else {
+                        if (parser->callbacks.on_message_complete(
+                                parser->context) != OH_OK) {
+                            return fail(parser, OH_ABORTED,
+                                        parser->bytes_consumed);
+                        }
+                        parser->state = OH_STATE_COMPLETE;
                     }
-                    parser->state = OH_STATE_COMPLETE;
                     parser->line_len = 0;
                 } else {
                     oh_status status = finish_header_line(parser);
