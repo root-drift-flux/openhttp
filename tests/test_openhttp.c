@@ -370,17 +370,17 @@ static void expect_request_event(const capture *cap, size_t index,
     expect_part(event, 2, version, strlen(version));
 }
 
-
-
-
-
-
-
-
-
-
-
-
+static void expect_slice_event(const capture *cap, size_t index,
+                               event_kind kind, const char *name,
+                               size_t name_len, const char *value,
+                               size_t value_len)
+{
+    REQUIRE(index < cap->count);
+    const capture_event *event = &cap->events[index];
+    REQUIRE(event->kind == kind);
+    expect_part(event, 0, name, name_len);
+    expect_part(event, 1, value, value_len);
+}
 
 static void expect_error_run(const char *name, const oh_options *options,
                              const char *data, size_t len, oh_status expected,
@@ -2069,11 +2069,86 @@ static void test_request_line_stage(void)
                      OH_SYNTAX_ERROR, 14);
 }
 
+/*
+ * Header fields: names, optional whitespace, an empty value, obs-text bytes,
+ * the header count and line limits, and the header grammar errors. The
+ * Content-Length and Transfer-Encoding headers are not used here because a
+ * later stage gives them meaning.
+ */
+static void test_header_fields_stage(void)
+{
+    static const char headers[] = "GET / HTTP/1.1\r\n"
+                                  "Host: example.com\r\n"
+                                  "X-Empty:\r\n"
+                                  "X-OWS: \t  spaced value \t \r\n"
+                                  "X-Obs: \x80\xff\xc3\xa9\r\n"
+                                  "\r\n";
+    capture cap;
+    capture_init(&cap);
+    expect_ok_run("stage-b-headers", NULL, headers, sizeof(headers) - 1, &cap);
+    REQUIRE(cap.count == 7);
+    expect_request_event(&cap, 0, "GET", "/", "HTTP/1.1");
+    expect_slice_event(&cap, 1, EV_HEADER, "Host", 4, "example.com", 11);
+    expect_slice_event(&cap, 2, EV_HEADER, "X-Empty", 7, "", 0);
+    expect_slice_event(&cap, 3, EV_HEADER, "X-OWS", 5, "spaced value", 12);
+    expect_slice_event(&cap, 4, EV_HEADER, "X-Obs", 5, "\x80\xff\xc3\xa9", 4);
+    REQUIRE(cap.events[5].kind == EV_HEADERS_COMPLETE);
+    REQUIRE(cap.events[6].kind == EV_MESSAGE_COMPLETE);
+    capture_clear(&cap);
+
+    /* Two headers with max_header_count = 1: the second header fails at 22. */
+    oh_options count;
+    memset(&count, 0, sizeof(count));
+    count.max_header_count = 1;
+    static const char two_headers[] = "GET / HTTP/1.1\r\nA: 1\r\nB: 2\r\n\r\n";
+    expect_error_run("stage-b-header-count", &count, two_headers,
+                     sizeof(two_headers) - 1, OH_LIMIT_EXCEEDED, 22);
+
+    /* "X-A: 0123456789" is 15 bytes: limit 14 fails at offset 16 + 14 = 30. */
+    oh_options line;
+    memset(&line, 0, sizeof(line));
+    line.max_header_line = 14;
+    static const char long_line[] = "GET / HTTP/1.1\r\nX-A: 0123456789\r\n\r\n";
+    expect_error_run("stage-b-header-line", &line, long_line,
+                     sizeof(long_line) - 1, OH_LIMIT_EXCEEDED, 30);
+    line.max_header_line = 15;
+    expect_ok_run("stage-b-header-line-exact", &line, long_line,
+                  sizeof(long_line) - 1, NULL);
+
+    static const char folded_space[] =
+        "GET / HTTP/1.1\r\nX: a\r\n b\r\n\r\n";
+    expect_error_run("stage-b-folded", NULL, folded_space,
+                     sizeof(folded_space) - 1, OH_SYNTAX_ERROR, 22);
+    static const char bad_name[] = "GET / HTTP/1.1\r\nBad Name: x\r\n\r\n";
+    expect_error_run("stage-b-bad-name", NULL, bad_name, sizeof(bad_name) - 1,
+                     OH_SYNTAX_ERROR, 19);
+    static const char empty_name[] = "GET / HTTP/1.1\r\n: x\r\n\r\n";
+    expect_error_run("stage-b-empty-name", NULL, empty_name,
+                     sizeof(empty_name) - 1, OH_SYNTAX_ERROR, 16);
+    static const char no_colon[] = "GET / HTTP/1.1\r\nNoColon\r\n\r\n";
+    expect_error_run("stage-b-no-colon", NULL, no_colon,
+                     sizeof(no_colon) - 1, OH_SYNTAX_ERROR, 23);
+    static const char bare_cr_value[] = "GET / HTTP/1.1\r\nX: a\rY\r\n\r\n";
+    expect_error_run("stage-b-bare-cr", NULL, bare_cr_value,
+                     sizeof(bare_cr_value) - 1, OH_SYNTAX_ERROR, 20);
+    static const char bare_lf_value[] = "GET / HTTP/1.1\r\nX: a\n\r\n";
+    expect_error_run("stage-b-bare-lf", NULL, bare_lf_value,
+                     sizeof(bare_lf_value) - 1, OH_SYNTAX_ERROR, 20);
+    static const char value_nul[] = "GET / HTTP/1.1\r\nX: a\0b\r\n\r\n";
+    expect_error_run("stage-b-value-nul", NULL, value_nul,
+                     sizeof(value_nul) - 1, OH_SYNTAX_ERROR, 20);
+    static const char value_del[] = "GET / HTTP/1.1\r\nX: a\x7f"
+                                    "b\r\n\r\n";
+    expect_error_run("stage-b-value-del", NULL, value_del,
+                     sizeof(value_del) - 1, OH_SYNTAX_ERROR, 20);
+}
+
 int main(void)
 {
     test_status_strings();
     test_null_arguments_and_lifecycle();
     test_request_line_stage();
+    test_header_fields_stage();
     puts("all parser unit tests passed");
     return 0;
 }
