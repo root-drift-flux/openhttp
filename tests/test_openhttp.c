@@ -2246,6 +2246,92 @@ static void test_content_length_stage(void)
     capture_destroy(&cap);
 }
 
+/*
+ * Chunked bodies and trailers: a chunked message with trailers, a zero-size
+ * chunk with no trailers, leading zeros in a chunk size, and the chunk and
+ * trailer grammar errors. Offsets are counted from the 47-byte header block.
+ */
+static void test_chunked_stage(void)
+{
+    static const char chunked_trailers[] = "POST /up HTTP/1.1\r\n"
+                                           "Transfer-Encoding: ChUnKeD\r\n"
+                                           "\r\n"
+                                           "4\r\nWiki\r\n"
+                                           "5\r\npedia\r\n"
+                                           "0\r\n"
+                                           "X-Trailer: yes\r\n"
+                                           "X-Empty-Trailer:\r\n"
+                                           "\r\n";
+    capture cap;
+    capture_init(&cap);
+    expect_ok_run("stage-d-trailers", NULL, chunked_trailers,
+                  sizeof(chunked_trailers) - 1, &cap);
+    REQUIRE(cap.body_len == 9);
+    REQUIRE(memcmp(cap.body, "Wikipedia", 9) == 0);
+    REQUIRE(cap.count == 8);
+    expect_request_event(&cap, 0, "POST", "/up", "HTTP/1.1");
+    expect_slice_event(&cap, 1, EV_HEADER, "Transfer-Encoding", 17, "ChUnKeD",
+                       7);
+    REQUIRE(cap.events[2].kind == EV_HEADERS_COMPLETE);
+    REQUIRE(cap.events[2].flag == 1);
+    REQUIRE(cap.events[3].kind == EV_BODY && cap.events[3].number == 4);
+    REQUIRE(cap.events[4].kind == EV_BODY && cap.events[4].number == 5);
+    expect_slice_event(&cap, 5, EV_TRAILER, "X-Trailer", 9, "yes", 3);
+    expect_slice_event(&cap, 6, EV_TRAILER, "X-Empty-Trailer", 15, "", 0);
+    REQUIRE(cap.events[7].kind == EV_MESSAGE_COMPLETE);
+    capture_clear(&cap);
+
+    static const char chunked_zeros[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "0004\r\ntest\r\n000\r\n\r\n";
+    expect_ok_run("stage-d-leading-zeros", NULL, chunked_zeros,
+                  sizeof(chunked_zeros) - 1, &cap);
+    REQUIRE(cap.body_len == 4);
+    REQUIRE(memcmp(cap.body, "test", 4) == 0);
+    capture_clear(&cap);
+
+    static const char chunk_ext[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "4;foo=bar\r\n";
+    expect_error_run("stage-d-chunk-ext", NULL, chunk_ext,
+                     sizeof(chunk_ext) - 1, OH_SYNTAX_ERROR, 48);
+    static const char chunk_bad_hex[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "g\r\n";
+    expect_error_run("stage-d-chunk-bad-hex", NULL, chunk_bad_hex,
+                     sizeof(chunk_bad_hex) - 1, OH_SYNTAX_ERROR, 47);
+    static const char chunk_empty_line[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n\r\n";
+    expect_error_run("stage-d-chunk-empty-line", NULL, chunk_empty_line,
+                     sizeof(chunk_empty_line) - 1, OH_SYNTAX_ERROR, 47);
+    static const char chunk_overflow[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "10000000000000000\r\n";
+    expect_error_run("stage-d-chunk-overflow", NULL, chunk_overflow,
+                     sizeof(chunk_overflow) - 1, OH_SYNTAX_ERROR, 63);
+    static const char chunk_bare_cr[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "1\r\nA\rX";
+    expect_error_run("stage-d-chunk-bare-cr", NULL, chunk_bare_cr,
+                     sizeof(chunk_bare_cr) - 1, OH_SYNTAX_ERROR, 51);
+    static const char bad_trailer_name[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "0\r\nBad Name: x\r\n\r\n";
+    expect_error_run("stage-d-bad-trailer-name", NULL, bad_trailer_name,
+                     sizeof(bad_trailer_name) - 1, OH_SYNTAX_ERROR, 53);
+    static const char trailer_cl[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "0\r\nContent-Length: 1\r\n\r\n";
+    expect_error_run("stage-d-trailer-cl", NULL, trailer_cl,
+                     sizeof(trailer_cl) - 1, OH_SYNTAX_ERROR, 50);
+    static const char trailer_missing_colon[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "0\r\nBadTrailer\r\n\r\n";
+    expect_error_run("stage-d-trailer-missing-colon", NULL,
+                     trailer_missing_colon, sizeof(trailer_missing_colon) - 1,
+                     OH_SYNTAX_ERROR, 60);
+}
+
 int main(void)
 {
     test_status_strings();
@@ -2253,6 +2339,7 @@ int main(void)
     test_request_line_stage();
     test_header_fields_stage();
     test_content_length_stage();
+    test_chunked_stage();
     puts("all parser unit tests passed");
     return 0;
 }
