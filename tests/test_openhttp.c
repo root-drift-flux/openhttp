@@ -2143,12 +2143,116 @@ static void test_header_fields_stage(void)
                      sizeof(value_del) - 1, OH_SYNTAX_ERROR, 20);
 }
 
+/*
+ * Content-Length bodies: zero length, a body split over feeds, pipelined
+ * messages, the body limit, the Content-Length grammar errors, a short body,
+ * and optional callbacks.
+ */
+static void test_content_length_stage(void)
+{
+    static const char zero_length[] =
+        "POST /z HTTP/1.1\r\nContent-Length: 0\r\n\r\n";
+    capture cap;
+    capture_init(&cap);
+    expect_ok_run("stage-c-cl-zero", NULL, zero_length,
+                  sizeof(zero_length) - 1, &cap);
+    REQUIRE(cap.count == 4);
+    expect_request_event(&cap, 0, "POST", "/z", "HTTP/1.1");
+    expect_slice_event(&cap, 1, EV_HEADER, "Content-Length", 14, "0", 1);
+    REQUIRE(cap.events[2].kind == EV_HEADERS_COMPLETE);
+    REQUIRE(cap.events[2].number == 0 && cap.events[2].flag == 0);
+    REQUIRE(cap.events[3].kind == EV_MESSAGE_COMPLETE);
+    REQUIRE(cap.body_len == 0);
+    capture_clear(&cap);
+
+    static const char pipelined[] =
+        "GET /1 HTTP/1.1\r\nHost: a\r\n\r\n"
+        "GET /2 HTTP/1.1\r\nContent-Length: 3\r\n\r\nabc"
+        "GET /3 HTTP/1.1\r\n\r\n";
+    expect_ok_run("stage-c-pipelined", NULL, pipelined, sizeof(pipelined) - 1,
+                  &cap);
+    REQUIRE(cap.count == 12);
+    REQUIRE(cap.body_len == 3);
+    REQUIRE(memcmp(cap.body, "abc", 3) == 0);
+    expect_request_event(&cap, 0, "GET", "/1", "HTTP/1.1");
+    expect_slice_event(&cap, 1, EV_HEADER, "Host", 4, "a", 1);
+    REQUIRE(cap.events[2].kind == EV_HEADERS_COMPLETE);
+    REQUIRE(cap.events[3].kind == EV_MESSAGE_COMPLETE);
+    expect_request_event(&cap, 4, "GET", "/2", "HTTP/1.1");
+    expect_slice_event(&cap, 5, EV_HEADER, "Content-Length", 14, "3", 1);
+    REQUIRE(cap.events[6].kind == EV_HEADERS_COMPLETE);
+    REQUIRE(cap.events[6].number == 3 && cap.events[6].flag == 0);
+    REQUIRE(cap.events[7].kind == EV_BODY && cap.events[7].number == 3);
+    REQUIRE(cap.events[8].kind == EV_MESSAGE_COMPLETE);
+    expect_request_event(&cap, 9, "GET", "/3", "HTTP/1.1");
+    REQUIRE(cap.events[10].kind == EV_HEADERS_COMPLETE);
+    REQUIRE(cap.events[10].number == 0 && cap.events[10].flag == 0);
+    REQUIRE(cap.events[11].kind == EV_MESSAGE_COMPLETE);
+    capture_clear(&cap);
+
+    static const char split_body[] =
+        "POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\n";
+    oh_parser *parser = create_with_capture(NULL, &cap);
+    REQUIRE(oh_parser_feed(parser, split_body, sizeof(split_body) - 1) ==
+            OH_OK);
+    REQUIRE(oh_parser_feed(parser, "he", 2) == OH_OK);
+    REQUIRE(oh_parser_feed(parser, "llo", 3) == OH_OK);
+    REQUIRE(oh_parser_finish(parser) == OH_OK);
+    REQUIRE(cap.body_len == 5);
+    REQUIRE(memcmp(cap.body, "hello", 5) == 0);
+    REQUIRE(cap.count == 6);
+    REQUIRE(cap.events[3].kind == EV_BODY && cap.events[3].number == 2);
+    REQUIRE(cap.events[4].kind == EV_BODY && cap.events[4].number == 3);
+    REQUIRE(cap.events[5].kind == EV_MESSAGE_COMPLETE);
+    oh_parser_destroy(parser);
+    capture_clear(&cap);
+
+    /* A body of 3 against max_body_bytes = 2 fails at the value, offset 33. */
+    oh_options body;
+    memset(&body, 0, sizeof(body));
+    body.max_body_bytes = 2;
+    static const char over_limit[] =
+        "POST / HTTP/1.1\r\nContent-Length: 3\r\n\r\nabc";
+    expect_error_run("stage-c-body-limit", &body, over_limit,
+                     sizeof(over_limit) - 1, OH_LIMIT_EXCEEDED, 33);
+
+    static const char duplicate_cl[] = "POST / HTTP/1.1\r\n"
+                                       "Content-Length: 1\r\n"
+                                       "Content-Length: 1\r\n"
+                                       "\r\n";
+    expect_error_run("stage-c-duplicate-cl", NULL, duplicate_cl,
+                     sizeof(duplicate_cl) - 1, OH_SYNTAX_ERROR, 36);
+    static const char cl_empty[] =
+        "POST / HTTP/1.1\r\nContent-Length:\r\n\r\n";
+    expect_error_run("stage-c-cl-empty", NULL, cl_empty, sizeof(cl_empty) - 1,
+                     OH_SYNTAX_ERROR, 32);
+    static const char cl_sign[] =
+        "POST / HTTP/1.1\r\nContent-Length: +5\r\n\r\n";
+    expect_error_run("stage-c-cl-sign", NULL, cl_sign, sizeof(cl_sign) - 1,
+                     OH_SYNTAX_ERROR, 33);
+    static const char cl_overflow[] =
+        "POST / HTTP/1.1\r\nContent-Length: 18446744073709551616\r\n\r\n";
+    expect_error_run("stage-c-cl-overflow", NULL, cl_overflow,
+                     sizeof(cl_overflow) - 1, OH_SYNTAX_ERROR, 52);
+
+    static const char short_body[] =
+        "POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\nabc";
+    parser = create_with_capture(NULL, &cap);
+    REQUIRE(oh_parser_feed(parser, short_body, sizeof(short_body) - 1) ==
+            OH_OK);
+    REQUIRE(oh_parser_finish(parser) == OH_INCOMPLETE);
+    REQUIRE(oh_parser_bytes_consumed(parser) == sizeof(short_body) - 1);
+    oh_parser_destroy(parser);
+    capture_destroy(&cap);
+}
+
 int main(void)
 {
     test_status_strings();
     test_null_arguments_and_lifecycle();
     test_request_line_stage();
     test_header_fields_stage();
+    test_content_length_stage();
     puts("all parser unit tests passed");
     return 0;
 }
