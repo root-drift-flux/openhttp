@@ -1944,61 +1944,61 @@ static void test_null_arguments_and_lifecycle(void)
     capture_destroy(&cap_b);
 }
 
+static void test_allocation_failures(void)
+{
+    capture cap;
+    capture_init(&cap);
+    oh_callbacks callbacks = capture_callbacks();
+    oh_parser *parser = (oh_parser *)&cap;
+    oh_error error;
+    error.code = OH_OK;
+    error.offset = 99;
 
+    oh_test_fail_allocation_after(0);
+    REQUIRE(oh_parser_create(NULL, &callbacks, &cap, &parser, &error) ==
+            OH_OUT_OF_MEMORY);
+    REQUIRE(parser == NULL);
+    REQUIRE(error.code == OH_OUT_OF_MEMORY && error.offset == 0);
 
+    error.code = OH_OK;
+    error.offset = 99;
+    oh_test_fail_allocation_after(1);
+    REQUIRE(oh_parser_create(NULL, &callbacks, &cap, &parser, &error) ==
+            OH_OUT_OF_MEMORY);
+    REQUIRE(parser == NULL);
+    REQUIRE(error.code == OH_OUT_OF_MEMORY && error.offset == 0);
 
+    /* OOM with out_error NULL still fails cleanly. */
+    oh_test_fail_allocation_after(0);
+    REQUIRE(oh_parser_create(NULL, &callbacks, &cap, &parser, NULL) ==
+            OH_OUT_OF_MEMORY);
+    REQUIRE(parser == NULL);
 
+    oh_test_allow_all_allocations();
+    REQUIRE(oh_parser_create(NULL, &callbacks, &cap, &parser, &error) == OH_OK);
+    REQUIRE(parser != NULL);
+    REQUIRE(error.code == OH_OK && error.offset == 0);
 
+    /* Feed, getters, finish, reset, and destroy do not allocate. */
+    oh_test_fail_allocation_after(0);
+    static const char minimal[] = "GET / HTTP/1.1\r\n\r\n";
+    REQUIRE(oh_parser_feed(parser, minimal, sizeof(minimal) - 1) == OH_OK);
+    REQUIRE(oh_parser_finish(parser) == OH_OK);
+    REQUIRE(oh_parser_error(parser, &error) == OH_OK);
+    REQUIRE(error.code == OH_OK && error.offset == sizeof(minimal) - 1);
+    REQUIRE(oh_parser_bytes_consumed(parser) == sizeof(minimal) - 1);
+    oh_parser_reset(parser);
+    REQUIRE(oh_parser_feed(parser, minimal, sizeof(minimal) - 1) == OH_OK);
+    oh_parser_destroy(parser);
+    oh_test_allow_all_allocations();
+    capture_destroy(&cap);
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+    /* Invalid arguments do not allocate either. */
+    oh_test_fail_allocation_after(0);
+    REQUIRE(oh_parser_create(NULL, NULL, &cap, &parser, &error) ==
+            OH_INVALID_ARGUMENT);
+    oh_test_allow_all_allocations();
+}
 
 typedef struct {
     int headers;
@@ -2150,6 +2150,7 @@ int main(void)
     test_reachable_error_paths();
     test_finish_and_partial();
     test_null_arguments_and_lifecycle();
+    test_allocation_failures();
     puts("all parser unit tests passed");
     return 0;
 }
