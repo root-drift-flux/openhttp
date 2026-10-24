@@ -16,6 +16,8 @@ LIB_TARGET = libopenhttp.a
 LIB_OBJS = openhttp.o
 TEST_OBJS = tests/openhttp_test.o tests/test_openhttp.o
 TEST_TARGET = test_openhttp
+STRESS_TARGET = test_openhttp_stress
+STRESS_ARGS ?=
 
 all: $(LIB_TARGET)
 
@@ -34,22 +36,36 @@ tests/test_openhttp.o: tests/test_openhttp.c openhttp.h openhttp_internal.h
 $(TEST_TARGET): $(TEST_OBJS)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(TEST_OBJS) $(LDLIBS)
 
+$(STRESS_TARGET): $(LIB_TARGET) tests/stress_openhttp.o
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ tests/stress_openhttp.o $(LIB_TARGET) $(LDLIBS)
+
+tests/stress_openhttp.o: tests/stress_openhttp.c openhttp.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WERROR_FLAGS) -I. -c -o $@ $<
+
 test: $(TEST_TARGET)
 	./$(TEST_TARGET)
+
+stress: $(STRESS_TARGET)
+	./$(STRESS_TARGET) $(STRESS_ARGS)
+
+memcheck: $(TEST_TARGET) $(STRESS_TARGET)
+	valgrind --leak-check=full --error-exitcode=1 ./$(TEST_TARGET)
+	valgrind --leak-check=full --error-exitcode=1 ./$(STRESS_TARGET) 0x12345678 2000
 
 sanitize:
 	$(MAKE) clean
 	$(MAKE) CFLAGS="-std=c11 -Wall -Wextra -Wpedantic -g -fsanitize=address,undefined" \
-		LDFLAGS="-fsanitize=address,undefined" test
+		LDFLAGS="-fsanitize=address,undefined" test stress
 	$(MAKE) clean
 
 werror:
 	$(MAKE) clean
 	$(MAKE) WERROR=1 test
+	$(MAKE) WERROR=1 $(STRESS_TARGET)
 	$(MAKE) clean
 
 clean:
-	rm -f $(LIB_TARGET) $(LIB_OBJS) $(TEST_TARGET) tests/openhttp_test.o \
-		tests/test_openhttp.o
+	rm -f $(LIB_TARGET) $(LIB_OBJS) $(TEST_TARGET) $(STRESS_TARGET) \
+		tests/openhttp_test.o tests/test_openhttp.o tests/stress_openhttp.o
 
-.PHONY: all test sanitize werror clean
+.PHONY: all test stress memcheck sanitize werror clean
