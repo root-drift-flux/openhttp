@@ -292,61 +292,61 @@ static oh_parser *create_with_capture(const oh_options *options, capture *cap)
     return parser;
 }
 
+static int events_equal(const capture_event *a, const capture_event *b)
+{
+    if (a->kind != b->kind) {
+        return 0;
+    }
+    if (a->kind == EV_HEADERS_COMPLETE) {
+        return a->number == b->number && a->flag == b->flag;
+    }
+    if (a->kind == EV_MESSAGE_COMPLETE || a->kind == EV_BODY) {
+        return 1;
+    }
+    int part_count = a->kind == EV_REQUEST ? 3 : 2;
+    for (int i = 0; i < part_count; i++) {
+        if (a->lens[i] != b->lens[i]) {
+            return 0;
+        }
+        if (a->lens[i] != 0 &&
+            memcmp(a->parts[i], b->parts[i], a->lens[i]) != 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+static int captures_equal(const capture *a, const capture *b)
+{
+    if (a->bad_body || b->bad_body || a->context_mismatch ||
+        b->context_mismatch) {
+        return 0;
+    }
+    if (a->body_len != b->body_len) {
+        return 0;
+    }
+    if (a->body_len != 0 && memcmp(a->body, b->body, a->body_len) != 0) {
+        return 0;
+    }
+    size_t ia = 0;
+    size_t ib = 0;
+    for (;;) {
+        while (ia < a->count && a->events[ia].kind == EV_BODY) {
+            ia++;
+        }
+        while (ib < b->count && b->events[ib].kind == EV_BODY) {
+            ib++;
+        }
+        if (ia == a->count || ib == b->count) {
+            return ia == a->count && ib == b->count;
+        }
+        if (!events_equal(&a->events[ia], &b->events[ib])) {
+            return 0;
+        }
+        ia++;
+        ib++;
+    }
+}
 
 static void expect_part(const capture_event *event, int index,
                         const char *expected, size_t expected_len)
@@ -1323,282 +1323,282 @@ typedef struct {
     oh_status expected_finish;
 } sweep_sample;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+static void run_sweep_sample(const sweep_sample *sample)
+{
+    const oh_options *options = sample->has_options ? &sample->options : NULL;
+    capture baseline;
+    capture_init(&baseline);
+    oh_parser *parser = create_with_capture(options, &baseline);
+    oh_status feed_status = oh_parser_feed(parser, sample->data, sample->len);
+    oh_status finish_status = oh_parser_finish(parser);
+    oh_error error;
+    REQUIRE(oh_parser_error(parser, &error) == OH_OK);
+    uint64_t consumed = oh_parser_bytes_consumed(parser);
+
+    if (feed_status != sample->expected_feed ||
+        finish_status != sample->expected_finish) {
+        fprintf(stderr, "sweep sample %s: feed %d finish %d\n", sample->name,
+                (int)feed_status, (int)finish_status);
+    }
+    REQUIRE(feed_status == sample->expected_feed);
+    REQUIRE(finish_status == sample->expected_finish);
+    if (feed_status != OH_OK) {
+        REQUIRE(error.code == feed_status);
+        REQUIRE(error.offset == consumed);
+        REQUIRE(oh_parser_finish(parser) == feed_status);
+        REQUIRE(oh_parser_feed(parser, "x", 1) == feed_status);
+    } else if (finish_status == OH_OK) {
+        REQUIRE(error.code == OH_OK);
+        REQUIRE(error.offset == consumed);
+        REQUIRE(consumed == sample->len);
+    } else {
+        REQUIRE(finish_status == OH_INCOMPLETE);
+        REQUIRE(error.code == OH_OK);
+        REQUIRE(error.offset == consumed);
+        REQUIRE(consumed <= sample->len);
+    }
+    oh_parser_destroy(parser);
+
+    /* One byte at a time. */
+    {
+        capture split_cap;
+        capture_init(&split_cap);
+        parser = create_with_capture(options, &split_cap);
+        feed_status = OH_OK;
+        for (size_t i = 0; i < sample->len; i++) {
+            feed_status = oh_parser_feed(parser, sample->data + i, 1);
+            if (feed_status != OH_OK) {
+                break;
+            }
+        }
+        REQUIRE(feed_status == sample->expected_feed);
+        finish_status = oh_parser_finish(parser);
+        REQUIRE(finish_status == sample->expected_finish);
+        REQUIRE(oh_parser_error(parser, &error) == OH_OK);
+        REQUIRE(captures_equal(&baseline, &split_cap));
+        if (sample->expected_feed != OH_OK) {
+            REQUIRE(error.code == sample->expected_feed);
+            REQUIRE(error.offset == consumed);
+            REQUIRE(oh_parser_bytes_consumed(parser) == consumed);
+        } else {
+            REQUIRE(error.code == OH_OK);
+            REQUIRE(error.offset == oh_parser_bytes_consumed(parser));
+            REQUIRE(oh_parser_bytes_consumed(parser) == consumed);
+        }
+        oh_parser_destroy(parser);
+        capture_destroy(&split_cap);
+    }
+
+    /* Every single split point in two chunks. */
+    for (size_t split = 0; split <= sample->len; split++) {
+        capture split_cap;
+        capture_init(&split_cap);
+        parser = create_with_capture(options, &split_cap);
+        const void *first = split == 0 ? NULL : sample->data;
+        feed_status = oh_parser_feed(parser, first, split);
+        if (feed_status == OH_OK) {
+            size_t rest = sample->len - split;
+            const void *second = rest == 0 ? NULL : sample->data + split;
+            feed_status = oh_parser_feed(parser, second, rest);
+        }
+        if (feed_status != sample->expected_feed) {
+            fprintf(stderr, "split %zu failed for %s\n", split, sample->name);
+        }
+        REQUIRE(feed_status == sample->expected_feed);
+        finish_status = oh_parser_finish(parser);
+        REQUIRE(finish_status == sample->expected_finish);
+        REQUIRE(oh_parser_error(parser, &error) == OH_OK);
+        if (sample->expected_feed != OH_OK) {
+            REQUIRE(error.code == sample->expected_feed);
+            REQUIRE(error.offset == consumed);
+            REQUIRE(oh_parser_bytes_consumed(parser) == consumed);
+        } else {
+            REQUIRE(error.code == OH_OK);
+            REQUIRE(error.offset == oh_parser_bytes_consumed(parser));
+            REQUIRE(oh_parser_bytes_consumed(parser) == consumed);
+        }
+        if (!captures_equal(&baseline, &split_cap)) {
+            fprintf(stderr, "split %zu trace mismatch for %s\n", split,
+                    sample->name);
+        }
+        REQUIRE(captures_equal(&baseline, &split_cap));
+        oh_parser_destroy(parser);
+        capture_destroy(&split_cap);
+    }
+
+    capture_destroy(&baseline);
+}
+
+static void test_split_boundary_sweep(void)
+{
+    static const char value_nul[] = "GET / HTTP/1.1\r\nX: a\0b\r\n\r\n";
+    static const char value_del[] = "GET / HTTP/1.1\r\nX: a\x7f"
+                                    "b\r\n\r\n";
+    static const char cl_overflow[] =
+        "POST / HTTP/1.1\r\nContent-Length: 18446744073709551616\r\n\r\n";
+
+#define PLAIN(n, d, f, g)                               \
+    {                                                   \
+        n, d, sizeof(d) - 1, 0, { 0, 0, 0, 0, 0 }, f, g \
+    }
+    static const sweep_sample samples[] = {
+        PLAIN("minimal", "GET / HTTP/1.1\r\n\r\n", OH_OK, OH_OK),
+        PLAIN("headers",
+              "POST /a HTTP/1.1\r\nHost: x\r\nX-OWS: \t v \t\r\nX-E:\r\n\r\n",
+              OH_OK, OH_OK),
+        PLAIN("obs-text", "GET / HTTP/1.1\r\nX: \x80\xff\r\n\r\n", OH_OK,
+              OH_OK),
+        PLAIN("cl-body", "POST / HTTP/1.1\r\nContent-Length: 4\r\n\r\nbody",
+              OH_OK, OH_OK),
+        PLAIN("cl-zero", "POST / HTTP/1.1\r\nContent-Length: 0\r\n\r\n", OH_OK,
+              OH_OK),
+        PLAIN("chunked-trailers",
+              "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+              "2\r\nab\r\n1\r\nc\r\n0\r\nX-T: y\r\n\r\n",
+              OH_OK, OH_OK),
+        PLAIN("chunked-final",
+              "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+              OH_OK, OH_OK),
+        PLAIN("chunked-zeros",
+              "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+              "0002\r\nhi\r\n000\r\n\r\n",
+              OH_OK, OH_OK),
+        PLAIN("pipelined",
+              "GET /1 HTTP/1.1\r\nHost: a\r\n\r\n"
+              "GET /2 HTTP/1.1\r\nContent-Length: 2\r\n\r\nok",
+              OH_OK, OH_OK),
+        PLAIN("leading-space", " GET / HTTP/1.1\r\n\r\n", OH_SYNTAX_ERROR,
+              OH_SYNTAX_ERROR),
+        PLAIN("bad-version", "GET / HTTP/1.0\r\n\r\n", OH_SYNTAX_ERROR,
+              OH_SYNTAX_ERROR),
+        PLAIN("lf-only", "GET / HTTP/1.1\n\n", OH_SYNTAX_ERROR,
+              OH_SYNTAX_ERROR),
+        PLAIN("bare-cr", "GET / HTTP/1.1\rX", OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
+        PLAIN("folded", "GET / HTTP/1.1\r\nX: a\r\n b\r\n\r\n", OH_SYNTAX_ERROR,
+              OH_SYNTAX_ERROR),
+        { "value-nul",
+          value_nul,
+          sizeof(value_nul) - 1,
+          0,
+          { 0, 0, 0, 0, 0 },
+          OH_SYNTAX_ERROR,
+          OH_SYNTAX_ERROR },
+        { "value-del",
+          value_del,
+          sizeof(value_del) - 1,
+          0,
+          { 0, 0, 0, 0, 0 },
+          OH_SYNTAX_ERROR,
+          OH_SYNTAX_ERROR },
+        PLAIN("missing-colon", "GET / HTTP/1.1\r\nNoColon\r\n\r\n",
+              OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
+        PLAIN("duplicate-cl",
+              "POST / HTTP/1.1\r\nContent-Length: 1\r\n"
+              "Content-Length: 1\r\n\r\n",
+              OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
+        PLAIN("duplicate-te",
+              "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n"
+              "Transfer-Encoding: chunked\r\n\r\n",
+              OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
+        PLAIN("te-list",
+              "POST / HTTP/1.1\r\nTransfer-Encoding: chunked, gzip\r\n\r\n",
+              OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
+        PLAIN("cl-te-conflict",
+              "POST / HTTP/1.1\r\nContent-Length: 0\r\n"
+              "Transfer-Encoding: chunked\r\n\r\n",
+              OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
+        { "cl-overflow",
+          cl_overflow,
+          sizeof(cl_overflow) - 1,
+          0,
+          { 0, 0, 0, 0, 0 },
+          OH_SYNTAX_ERROR,
+          OH_SYNTAX_ERROR },
+        PLAIN("chunk-ext",
+              "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n4;x\r\n",
+              OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
+        PLAIN("chunk-bad-hex",
+              "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\nz\r\n",
+              OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
+        PLAIN("chunk-overflow",
+              "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+              "10000000000000000\r\n",
+              OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
+        PLAIN("chunk-missing-crlf",
+              "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nAX",
+              OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
+        PLAIN("trailer-cl",
+              "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+              "0\r\nContent-Length: 1\r\n\r\n",
+              OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
+        PLAIN("trailer-bad-name",
+              "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+              "0\r\nBad Name: x\r\n\r\n",
+              OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
+        PLAIN("partial-request", "GET / HTTP/1.1\r", OH_OK, OH_INCOMPLETE),
+        PLAIN("partial-header", "GET / HTTP/1.1\r\nHost: a", OH_OK,
+              OH_INCOMPLETE),
+        PLAIN("partial-fixed-body",
+              "POST / HTTP/1.1\r\nContent-Length: 3\r\n\r\nab", OH_OK,
+              OH_INCOMPLETE),
+        PLAIN("partial-chunk-size",
+              "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3", OH_OK,
+              OH_INCOMPLETE),
+        PLAIN("partial-chunk-data",
+              "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nab",
+              OH_OK, OH_INCOMPLETE),
+        PLAIN("partial-chunk-crlf",
+              "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r",
+              OH_OK, OH_INCOMPLETE),
+        PLAIN("partial-trailers",
+              "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+              "0\r\nX-T: y\r\n",
+              OH_OK, OH_INCOMPLETE),
+        { "line-limit",
+          "GET /aaaaaaaaaaaaaaaaaaaaaaaa HTTP/1.1\r\n\r\n",
+          sizeof("GET /aaaaaaaaaaaaaaaaaaaaaaaa HTTP/1.1\r\n\r\n") - 1,
+          1,
+          { 30, 0, 0, 0, 0 },
+          OH_LIMIT_EXCEEDED,
+          OH_LIMIT_EXCEEDED },
+        { "count-limit",
+          "GET / HTTP/1.1\r\nA: 1\r\nB: 2\r\n\r\n",
+          sizeof("GET / HTTP/1.1\r\nA: 1\r\nB: 2\r\n\r\n") - 1,
+          1,
+          { 0, 0, 1, 0, 0 },
+          OH_LIMIT_EXCEEDED,
+          OH_LIMIT_EXCEEDED },
+        { "body-limit",
+          "POST / HTTP/1.1\r\nContent-Length: 4\r\n\r\n",
+          sizeof("POST / HTTP/1.1\r\nContent-Length: 4\r\n\r\n") - 1,
+          1,
+          { 0, 0, 0, 0, 3 },
+          OH_LIMIT_EXCEEDED,
+          OH_LIMIT_EXCEEDED },
+        { "total-limit",
+          "GET / HTTP/1.1\r\nA: 1234567890\r\n\r\n",
+          sizeof("GET / HTTP/1.1\r\nA: 1234567890\r\n\r\n") - 1,
+          1,
+          { 0, 0, 0, 24, 0 },
+          OH_LIMIT_EXCEEDED,
+          OH_LIMIT_EXCEEDED },
+        { "unlimited-chunk-overflow",
+          "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+          "10000000000000000\r\n",
+          sizeof("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+                 "10000000000000000\r\n") -
+              1,
+          1,
+          { 0, 0, 0, 0, UINT64_MAX },
+          OH_SYNTAX_ERROR,
+          OH_SYNTAX_ERROR },
+    };
+#undef PLAIN
+
+    for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
+        run_sweep_sample(&samples[i]);
+    }
+}
 
 static void test_callbacks_and_abort(void)
 {
@@ -2146,6 +2146,7 @@ int main(void)
     test_valid_grammar();
     test_invalid_grammar();
     test_limits_and_boundaries();
+    test_split_boundary_sweep();
     test_callbacks_and_abort();
     test_reachable_error_paths();
     test_finish_and_partial();
