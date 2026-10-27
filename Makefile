@@ -16,6 +16,12 @@ LIB_TARGET = libopenhttp.a
 LIB_OBJS = openhttp.o
 TEST_OBJS = tests/openhttp_test.o tests/test_openhttp.o
 TEST_TARGET = test_openhttp
+FUZZ_CC ?= clang
+FUZZ_CFLAGS ?= -std=c11 -Wall -Wextra -Wpedantic -g -O1 \
+	-fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer
+FUZZ_TARGET = fuzz_openhttp
+FUZZ_TIME ?= 10
+FUZZ_BUILD_CORPUS ?= .fuzz-corpus
 STRESS_TARGET = test_openhttp_stress
 STRESS_ARGS ?=
 
@@ -48,6 +54,14 @@ test: $(TEST_TARGET)
 stress: $(STRESS_TARGET)
 	./$(STRESS_TARGET) $(STRESS_ARGS)
 
+fuzz:
+	rm -rf $(FUZZ_BUILD_CORPUS)
+	mkdir -p $(FUZZ_BUILD_CORPUS)
+	cp fuzz/corpus/* $(FUZZ_BUILD_CORPUS)/
+	$(FUZZ_CC) $(CPPFLAGS) $(FUZZ_CFLAGS) $(WERROR_FLAGS) -I. \
+		fuzz/fuzz_openhttp.c openhttp.c -o $(FUZZ_TARGET)
+	./$(FUZZ_TARGET) $(FUZZ_BUILD_CORPUS) -max_total_time=$(FUZZ_TIME)
+
 memcheck: $(TEST_TARGET) $(STRESS_TARGET)
 	valgrind --leak-check=full --error-exitcode=1 ./$(TEST_TARGET)
 	valgrind --leak-check=full --error-exitcode=1 ./$(STRESS_TARGET) 0x12345678 2000
@@ -66,6 +80,8 @@ werror:
 
 clean:
 	rm -f $(LIB_TARGET) $(LIB_OBJS) $(TEST_TARGET) $(STRESS_TARGET) \
-		tests/openhttp_test.o tests/test_openhttp.o tests/stress_openhttp.o
+		$(FUZZ_TARGET) tests/openhttp_test.o tests/test_openhttp.o \
+		tests/stress_openhttp.o
+	rm -rf $(FUZZ_BUILD_CORPUS)
 
-.PHONY: all test stress memcheck sanitize werror clean
+.PHONY: all test stress fuzz memcheck sanitize werror clean
