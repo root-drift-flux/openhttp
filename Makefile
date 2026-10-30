@@ -22,6 +22,9 @@ FUZZ_CFLAGS ?= -std=c11 -Wall -Wextra -Wpedantic -g -O1 \
 FUZZ_TARGET = fuzz_openhttp
 FUZZ_TIME ?= 10
 FUZZ_BUILD_CORPUS ?= .fuzz-corpus
+BENCH_TARGET = bench_openhttp
+BENCH_CFLAGS ?= -std=c11 -Wall -Wextra -Wpedantic -O2 -g
+BENCH_RUNS ?= 5
 STRESS_TARGET = test_openhttp_stress
 STRESS_ARGS ?=
 
@@ -54,6 +57,13 @@ test: $(TEST_TARGET)
 stress: $(STRESS_TARGET)
 	./$(STRESS_TARGET) $(STRESS_ARGS)
 
+$(BENCH_TARGET): bench/bench_openhttp.c openhttp.c openhttp.h
+	$(CC) $(CPPFLAGS) $(BENCH_CFLAGS) $(WERROR_FLAGS) -I. \
+		bench/bench_openhttp.c openhttp.c -o $@
+
+bench: $(BENCH_TARGET)
+	./$(BENCH_TARGET) $(BENCH_RUNS)
+
 fuzz:
 	rm -rf $(FUZZ_BUILD_CORPUS)
 	mkdir -p $(FUZZ_BUILD_CORPUS)
@@ -75,13 +85,13 @@ sanitize:
 werror:
 	$(MAKE) clean
 	$(MAKE) WERROR=1 test
-	$(MAKE) WERROR=1 $(STRESS_TARGET)
+	$(MAKE) WERROR=1 $(STRESS_TARGET) $(BENCH_TARGET)
 	$(MAKE) clean
 
 clean:
 	rm -f $(LIB_TARGET) $(LIB_OBJS) $(TEST_TARGET) $(STRESS_TARGET) \
-		$(FUZZ_TARGET) tests/openhttp_test.o tests/test_openhttp.o \
+		$(FUZZ_TARGET) $(BENCH_TARGET) tests/openhttp_test.o tests/test_openhttp.o \
 		tests/stress_openhttp.o
 	rm -rf $(FUZZ_BUILD_CORPUS)
 
-.PHONY: all test stress fuzz memcheck sanitize werror clean
+.PHONY: all test stress bench fuzz memcheck sanitize werror clean
