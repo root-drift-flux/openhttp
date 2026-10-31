@@ -90,3 +90,35 @@ if(OPENHTTP_BUILD_FUZZER)
     )
     openhttp_enable_warnings(fuzz_openhttp)
 endif()
+
+install(TARGETS openhttp
+    EXPORT openhttpTargets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+
+set(OPENHTTP_CMAKE_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/openhttp")
+
+install(EXPORT openhttpTargets
+    FILE openhttpTargets.cmake
+    NAMESPACE openhttp::
+    DESTINATION ${OPENHTTP_CMAKE_INSTALL_DIR}
+)
+
+configure_package_config_file(
+    cmake/openhttpConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/openhttpConfig.cmake"
+    INSTALL_DESTINATION ${OPENHTTP_CMAKE_INSTALL_DIR}
+)
+
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/openhttpConfigVersion.cmake"
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion
+)
+
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/openhttpConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/openhttpConfigVersion.cmake"
+    DESTINATION ${OPENHTTP_CMAKE_INSTALL_DIR}
+)
