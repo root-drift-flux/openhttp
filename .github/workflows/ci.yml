@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            compiler: gcc
+            configure_args: -DCMAKE_C_COMPILER=gcc
+          - os: ubuntu-latest
+            compiler: clang
+            configure_args: -DCMAKE_C_COMPILER=clang
+          # The Intel runner pool avoids the arm64 hosted-runner queue.
+          - os: macos-15-intel
+            compiler: clang
+            configure_args: -DCMAKE_C_COMPILER=clang
+          - os: windows-latest
+            compiler: msvc
+            configure_args: ""
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.os }} (${{ matrix.compiler }})
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: cmake -S . -B build ${{ matrix.configure_args }} -DCMAKE_BUILD_TYPE=Release -DOPENHTTP_BUILD_TESTS=ON -DOPENHTTP_BUILD_STRESS=ON -DOPENHTTP_BUILD_BENCHMARKS=ON -DOPENHTTP_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-latest
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Debug -DOPENHTTP_BUILD_TESTS=ON -DOPENHTTP_BUILD_STRESS=ON -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+      - name: Build
+        run: cmake --build build --config Debug
+      - name: Test
+        run: ctest --test-dir build -C Debug --output-on-failure
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=Debug -DOPENHTTP_BUILD_TESTS=ON -DCMAKE_C_FLAGS="--coverage -O0" -DCMAKE_EXE_LINKER_FLAGS="--coverage"
+      - name: Build and test
+        run: |
+          cmake --build build --config Debug
+          ctest --test-dir build -C Debug --output-on-failure
+      - name: Generate coverage reports
+        run: |
+          mkdir -p coverage/tests coverage/library
+          mapfile -t test_notes < <(find build/CMakeFiles/test_openhttp.dir -type f -name 'openhttp.c.gcno')
+          mapfile -t library_notes < <(find build/CMakeFiles/openhttp.dir -type f -name 'openhttp.c.gcno')
+          if [ "${#test_notes[@]}" -ne 1 ] || [ "${#library_notes[@]}" -ne 1 ]; then
+            echo "expected exactly one test and one library openhttp.c.gcno" >&2
+            exit 1
+          fi
+          (cd coverage/tests && gcov -b -c "$GITHUB_WORKSPACE/${test_notes[0]}")
+          (cd coverage/library && gcov -b -c "$GITHUB_WORKSPACE/${library_notes[0]}")
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage/
+
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-format clang-tidy
+      - name: Check formatting
+        run: make format-check
+      - name: Run static analysis
+        run: make tidy
+      - name: Build and test with warnings as errors
+        run: make werror
+
+  fuzzing:
+    runs-on: ubuntu-latest
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run bounded fuzzing
+        run: make fuzz FUZZ_CC=clang FUZZ_TIME=5
+
+  package-consumer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOPENHTTP_BUILD_TESTS=OFF
+      - name: Build and install
+        run: |
+          cmake --build build --config Release
+          cmake --install build --config Release --prefix "$PWD/prefix"
+      - name: Build and run consumers
+        run: |
+          cmake -S tests/package -B consumer-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/prefix"
+          cmake --build consumer-build --config Release
+          ./consumer-build/openhttp_c_consumer
+          ./consumer-build/openhttp_cpp_consumer
+
+  linux-32-bit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install 32-bit toolchain
+        run: sudo apt-get update && sudo apt-get install -y gcc-multilib
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOPENHTTP_BUILD_TESTS=ON -DCMAKE_C_FLAGS=-m32 -DCMAKE_EXE_LINKER_FLAGS=-m32
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
