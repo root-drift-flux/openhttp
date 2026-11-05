@@ -2140,6 +2140,55 @@ static void test_reachable_error_paths(void)
     capture_destroy(&cap);
 }
 
+/*
+ * An empty chunk-size line after a complete chunk must not end the body. Its
+ * CR is at offset 53: the header block is 47 bytes, "1\r\nA\r\n" is 6 bytes, so
+ * the empty line starts at 53. The check runs at every split and byte by byte.
+ */
+static void test_empty_chunk_line_after_chunk(void)
+{
+    static const char data[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "1\r\nA\r\n\r\n\r\n";
+    const size_t len = sizeof(data) - 1;
+    const uint64_t offset = 53;
+
+    expect_error_run("empty-chunk-line-after-chunk", NULL, data, len,
+                     OH_SYNTAX_ERROR, offset);
+
+    for (size_t split = 0; split <= len; split++) {
+        capture cap;
+        capture_init(&cap);
+        oh_parser *parser = create_with_capture(NULL, &cap);
+        oh_status status = oh_parser_feed(parser, data, split);
+        if (status == OH_OK) {
+            status = oh_parser_feed(parser, data + split, len - split);
+        }
+        REQUIRE(status == OH_SYNTAX_ERROR);
+        REQUIRE(oh_parser_finish(parser) == OH_SYNTAX_ERROR);
+        oh_error error;
+        REQUIRE(oh_parser_error(parser, &error) == OH_OK);
+        REQUIRE(error.code == OH_SYNTAX_ERROR && error.offset == offset);
+        REQUIRE(oh_parser_bytes_consumed(parser) == offset);
+        oh_parser_destroy(parser);
+        capture_destroy(&cap);
+    }
+
+    capture cap;
+    capture_init(&cap);
+    oh_parser *parser = create_with_capture(NULL, &cap);
+    oh_status status = OH_OK;
+    for (size_t i = 0; i < len && status == OH_OK; i++) {
+        status = oh_parser_feed(parser, data + i, 1);
+    }
+    REQUIRE(status == OH_SYNTAX_ERROR);
+    oh_error error;
+    REQUIRE(oh_parser_error(parser, &error) == OH_OK);
+    REQUIRE(error.code == OH_SYNTAX_ERROR && error.offset == offset);
+    oh_parser_destroy(parser);
+    capture_destroy(&cap);
+}
+
 int main(void)
 {
     test_status_strings();
@@ -2152,6 +2201,7 @@ int main(void)
     test_finish_and_partial();
     test_null_arguments_and_lifecycle();
     test_allocation_failures();
+    test_empty_chunk_line_after_chunk();
     puts("all parser unit tests passed");
     return 0;
 }
