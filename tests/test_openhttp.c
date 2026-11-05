@@ -2189,6 +2189,39 @@ static void test_empty_chunk_line_after_chunk(void)
     capture_destroy(&cap);
 }
 
+/*
+ * Trailers count toward max_header_count with the header fields. Here the
+ * Transfer-Encoding header is one line, so two trailers reach the limit of 3
+ * and a third trailer must fail. "POST / HTTP/1.1\r\n" (17) plus the
+ * Transfer-Encoding line with CRLF (28) plus the empty line (2) is 47 bytes,
+ * "0\r\n" adds 3 to reach 50, "X: 1\r\n" and "Y: 2\r\n" add 6 each to reach 62.
+ */
+static void test_trailer_count_limit(void)
+{
+    oh_options opts;
+    memset(&opts, 0, sizeof(opts));
+    opts.max_header_count = 3;
+
+    static const char exact[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "0\r\nX: 1\r\nY: 2\r\n\r\n";
+    capture cap;
+    capture_init(&cap);
+    oh_parser *parser = create_with_capture(&opts, &cap);
+    REQUIRE(oh_parser_feed(parser, exact, sizeof(exact) - 1) == OH_OK);
+    REQUIRE(oh_parser_finish(parser) == OH_OK);
+    REQUIRE(oh_parser_bytes_consumed(parser) == sizeof(exact) - 1);
+    REQUIRE(cap.calls > 0);
+    oh_parser_destroy(parser);
+    capture_destroy(&cap);
+
+    static const char over[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "0\r\nX: 1\r\nY: 2\r\nZ: 3\r\n\r\n";
+    expect_error_run("trailer-count-over-two", &opts, over, sizeof(over) - 1,
+                     OH_LIMIT_EXCEEDED, 62);
+}
+
 int main(void)
 {
     test_status_strings();
@@ -2202,6 +2235,7 @@ int main(void)
     test_null_arguments_and_lifecycle();
     test_allocation_failures();
     test_empty_chunk_line_after_chunk();
+    test_trailer_count_limit();
     puts("all parser unit tests passed");
     return 0;
 }
