@@ -7,7 +7,7 @@ and what has not been verified.
 
 | Check | Command | What it covers |
 | --- | --- | --- |
-| Parser unit tests | `make test` | Grammar, limits at boundary and boundary+1, split-boundary sweep, callback order and abort, reachable error paths, finish and reset behavior, create-time allocation failure, and invalid arguments. |
+| Parser unit tests | `make test` | Grammar, limits at boundary and boundary+1, split-boundary sweep, callback order and abort, reachable error paths, finish and reset behavior, create-time allocation failure, invalid arguments, the empty chunk-size line after a chunk, the trailer count limit, and the chunk-size line limit. |
 | Warnings as errors | `make werror` | Rebuilds and runs the unit tests, stress harness and benchmark with `-Werror`. |
 | Sanitizers | `make sanitize` | Unit tests and stress harness under AddressSanitizer and UndefinedBehaviorSanitizer. |
 | Valgrind | `make memcheck` | Unit tests and a 2000-request stress run under `valgrind --leak-check=full --error-exitcode=1`. |
@@ -17,7 +17,7 @@ and what has not been verified.
 | Static analysis | `make tidy` | `clang-tidy` with `.clang-tidy`, warnings treated as errors. |
 | CMake build and tests | `cmake` and `ctest` | The unit, stress and benchmark smoke tests, built through CMake. |
 | Installed package | `cmake --install`, then `tests/package` | C11 and C++11 consumers parse a request through `find_package(openhttp)`. |
-| CI coverage job, run locally | gcov steps from `.github/workflows/ci.yml` | Line and branch coverage of `openhttp.c` from the unit test binary. |
+| CI coverage job, run locally | gcov steps from `.github/workflows/ci.yml` | Line and branch coverage of `openhttp.c` as the unit test binary runs it. The step fails when that figure is 0. |
 | CI sanitizer job, run locally | CMake clang ASan and UBSan build, `ctest` | Unit tests and stress under sanitizers, configured as in `ci.yml`. |
 
 ## Split-boundary sweep
@@ -48,6 +48,25 @@ hand-counted expectations:
 - `a\r\n0123456789` is a chunk of ten bytes, since `a` is hex 10. The body
   callback receives 10 bytes.
 
+The chunked-body tests added last have these hand-counted expectations. The
+request line, the Transfer-Encoding line with CRLF, and the empty line make a
+47-byte header block, so the first chunk-size line starts at offset 47.
+
+- `test_empty_chunk_line_after_chunk`: `1\r\nA\r\n` is 6 bytes, so the empty line
+  after the chunk starts at 53, and its CR is the error offset (53). The check
+  runs at every two-chunk split and byte by byte.
+- `test_trailer_count_limit`: with `max_header_count = 3`, the Transfer-Encoding
+  header and two trailers fit. `0\r\n` adds 3 bytes to reach 50, then `X: 1\r\n`
+  and `Y: 2\r\n` add 6 each to reach 62. A third trailer `Z: 3` starts at 62 and
+  fails with `OH_LIMIT_EXCEEDED`.
+- `test_chunk_size_line_limit`, default limit 8192: 8192 digits (8191 zeros and a
+  final `1`) are accepted. With 8193 digits, the last one is at 47 + 8192 = 8239
+  and fails with `OH_LIMIT_EXCEEDED`.
+- The same test with `max_header_line = 26`: the Transfer-Encoding line is
+  exactly 26 bytes and is accepted. Two chunk-size lines of 20 digits each are
+  accepted, which shows the count restarts for each chunk. 27 digits fail at
+  47 + 26 = 73.
+
 Bare CR is pinned by three cases: `bare-cr-request` (offset 14), `bare-cr-header`
 (offset 20) and `chunk-bare-cr` (offset 51). In each, the offset is the CR's, and
 the byte after it is one further on.
@@ -74,6 +93,8 @@ Runs recorded here:
 
 - `make fuzz` (FUZZ_TIME default): 624612 executions in 11 seconds, no libFuzzer
   errors.
+- `make fuzz FUZZ_CC=clang FUZZ_TIME=15` on the final commit: 974089 executions
+  in 16 seconds, no libFuzzer errors.
 - An earlier 61-second run with `clang -fsanitize=fuzzer,address,undefined`
   completed 1.66 million executions with no crashes or sanitizer reports.
 
@@ -86,30 +107,31 @@ equals the bytes consumed so far. The CR is now counted when it arrives. The
 
 ## Coverage
 
-Coverage of `openhttp.c` was measured with gcov, two ways.
+Coverage of `openhttp.c` was measured with gcov.
 
-CI coverage job, run locally with its exact gcov steps in a copy of the tree:
+CI coverage job, run locally with its exact gcov steps on the final commit,
+using GCC 15 on Linux:
 
-- Unit test binary: 503 of 507 executable lines executed (99.21%). 318 of 318
-  branches executed, 96.54% taken at least once. The CI job runs only the unit
-  test binary, not the stress harness.
-- The library object report from the same job shows 0.00%. The library object is
-  built but never run, because the unit test binary compiles `openhttp.c`
-  itself. That report is therefore empty, and the CI job does not flag it. This
-  is a defect in the CI coverage step that is not yet fixed.
+- Unit test binary: 510 of 510 executable lines are counted, 99.22% executed.
+  320 branches are counted, 100% of them executed, and 96.56% were taken at
+  least once. The CI job runs only the unit test binary, not the stress harness.
+- The step reads the `openhttp.c` notes of the unit test binary. That copy of
+  the library is the code the tests execute. The separate library object is
+  built but never run, so the earlier job measured it and reported 0.00%. The
+  step now fails when the figure is 0, which was checked with the library
+  object as a control.
 
-Combined with the stress harness, run from a local `-O0 --coverage` build:
-503 of 507 executable lines executed. The stress harness alone executes 376 of
-489 lines.
+The combined figure with the stress harness was measured before the chunk-size
+limit change. It has not been repeated for the final tree, so it is not quoted.
 
-Four executable lines are not executed by either harness. Reading the code gives
+Four executable lines are not executed by the unit tests. Reading the code gives
 these reasons:
 
 | Line | Source | Why it is not executed |
 | --- | --- | --- |
-| 591 | `return fail(parser, OH_LIMIT_EXCEEDED, ...)` | The input length would push `bytes_consumed` past `UINT64_MAX`, which needs about 2^64 bytes. The guard is kept on purpose. |
-| 611 | `return fail(parser, OH_SYNTAX_ERROR, ...)` | Defensive. A body state is only entered with a nonzero remaining count, and it leaves the state in the same step that the count reaches zero. So `take` is never zero here. |
-| 785, 786 | `default:` of the pending-CR switch | Defensive. A CR can only be pending in request line, headers, chunk size, chunk-data CRLF, or trailers, and each of those has a case. |
+| 599 | `return fail(parser, OH_LIMIT_EXCEEDED, ...)` | The input length would push `bytes_consumed` past `UINT64_MAX`, which needs about 2^64 bytes. The guard is kept on purpose. |
+| 619 | `return fail(parser, OH_SYNTAX_ERROR, ...)` | Defensive. A body state is only entered with a nonzero remaining count, and it leaves the state in the same step that the count reaches zero. So `take` is never zero here. |
+| 793, 794 | `default:` of the pending-CR switch | Defensive. A CR can only be pending in request line, headers, chunk size, chunk-data CRLF, or trailers, and each of those has a case. |
 
 Removed checks. The status checks after `consume_crlf` were removed, since the
 function cannot fail. Its only work is incrementing `bytes_consumed` by one and
@@ -155,6 +177,15 @@ passes, and each mutant fails inside the new test.
 | `line425_te_prefix` | The `Transfer-Encoding` prefix check is disabled. | Fails at `te-prefix` (`tests/test_openhttp.c:397`). |
 | `line694_abort` | The no-body message-complete abort is ignored. | Fails at the no-body abort check in the new test. |
 | `line166_lower_hex` | Lowercase `a` is read as 11 instead of 10. | Fails at the lower-hex feed check in the new test. |
+| `empty_chunk_digit_reset` | `parser->chunk_has_digit = 0;` deleted from the chunk-data CRLF case. | Fails at `tests/test_openhttp.c:397` in the full suite and in an isolated run of `test_empty_chunk_line_after_chunk`. |
+| `trailer_header_count` | `parser->header_count++;` deleted from the trailer case. | Fails at `tests/test_openhttp.c:397` in the full suite and in an isolated run of `test_trailer_count_limit`. |
+| `chunk_size_line_limit` | The `max_header_line` check deleted from the chunk-size line. | Fails at `tests/test_openhttp.c:397` in the full suite and in an isolated run of `test_chunk_size_line_limit`. |
+
+The three rows for the chunked-body tests were run on the final tree. Each
+mutant fails at the first assertion of its test, which is the whole-buffer
+status check. The unmutated control passes both runs. The rows above them were
+run on an earlier tree, before the chunk-size limit change, and the parser code
+they break is unchanged by that change.
 
 The first run of `forbidden_trailer_check` failed at compile time under
 `-Werror` because the mutation produced a GCC parentheses warning. That did not
@@ -163,26 +194,25 @@ branch, and the rerun failed at line 397 as intended.
 
 ## Results recorded in this work
 
-These were run on this machine, on the current tree.
+Gate run in a fresh clone at the CI change commit, before the commit that adds
+this text. That commit changes only documentation, so no build input differs.
 
-- `make test`: passes.
+- `make test`: passes, with "all parser unit tests passed".
 - `make werror`: passes.
 - `make sanitize`: passes.
-- `make memcheck`: passes, with valgrind reporting 0 errors for both the unit
-  tests and the stress run.
-- `make fuzz`: 624612 executions in 11 seconds, no errors.
+- `make memcheck`: passes. Valgrind reports 0 errors for the unit tests and for
+  the stress run.
+- `make stress`: passes with the default seed (0x9e3779b9, 2000 requests).
 - `make format-check`: passes.
-- `make tidy`: passes.
-- `make stress`: passes with the default seed (0x9e3779b9, 2000 requests). The
-  stress harness also passes with seed 0x12345678 and 20000 requests.
-- Installed package job, GCC Release, with the current tree: the C and C++
-  consumers build and print their success messages.
-- CI coverage job steps, run locally in a copy of the tree: `ctest` passes, both
-  gcov steps exit 0, and the numbers are in the Coverage section.
-- CI sanitizer job steps, run locally in a copy of the tree with clang and
-  `-fsanitize=address,undefined`: `ctest` passes both tests.
-- `make bench` (5 runs), run twice on the current tree, recorded in
-  `docs/BENCHMARKS.md`.
+- `make tidy`: passes with no diagnostics.
+- `make fuzz FUZZ_CC=clang FUZZ_TIME=15`: 974089 executions, no errors.
+- CI coverage job steps, run locally: `ctest` passes, and the gcov step exits 0
+  and prints 99.22% for `openhttp.c`.
+
+Earlier results, kept from runs on earlier trees and not repeated for the final
+tree: the stress harness with seed 0x12345678 and 20000 requests, the installed
+package job (C and C++ consumers), the CI sanitizer job steps, and `make bench`
+recorded in `docs/BENCHMARKS.md`.
 
 ## Not verified here
 
@@ -190,9 +220,8 @@ These were run on this machine, on the current tree.
   runners. Its commands were run locally, as listed above.
 - The macOS and Windows (MSVC) jobs have not run anywhere.
 - The 32-bit job (`-m32`) has not run here.
-- The CI coverage job's library report is empty (0.00%) because the library is
-  never executed by the unit tests. The job does not fail on this. It needs a
-  change to `ci.yml` or to the test layout, which has not been made.
+- The hosted CI coverage job has not run. Its gcov step was run locally with the
+  same commands on Linux.
 - Fuzzing ran for 11 seconds in the final pass and 61 seconds in an earlier pass.
   Longer runs were not done.
 - Valgrind ran on the unit tests and one stress configuration only.
