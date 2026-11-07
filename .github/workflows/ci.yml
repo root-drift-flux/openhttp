@@ -60,15 +60,26 @@ jobs:
           ctest --test-dir build -C Debug --output-on-failure
       - name: Generate coverage reports
         run: |
-          mkdir -p coverage/tests coverage/library
-          mapfile -t test_notes < <(find build/CMakeFiles/test_openhttp.dir -type f -name 'openhttp.c.gcno')
-          mapfile -t library_notes < <(find build/CMakeFiles/openhttp.dir -type f -name 'openhttp.c.gcno')
-          if [ "${#test_notes[@]}" -ne 1 ] || [ "${#library_notes[@]}" -ne 1 ]; then
-            echo "expected exactly one test and one library openhttp.c.gcno" >&2
+          mkdir -p coverage/library
+          # The unit test binary compiles openhttp.c itself, so the library
+          # code that the tests execute is the copy inside that binary. The
+          # separate library object is never run and is not measured.
+          mapfile -t library_notes < <(find build/CMakeFiles/test_openhttp.dir -type f -name 'openhttp.c.gcno')
+          if [ "${#library_notes[@]}" -ne 1 ]; then
+            echo "expected exactly one openhttp.c.gcno in the test binary" >&2
             exit 1
           fi
-          (cd coverage/tests && gcov -b -c "$GITHUB_WORKSPACE/${test_notes[0]}")
-          (cd coverage/library && gcov -b -c "$GITHUB_WORKSPACE/${library_notes[0]}")
+          (cd coverage/library && gcov -b -c "$GITHUB_WORKSPACE/${library_notes[0]}" | tee gcov-summary.txt)
+          percent=$(grep -A1 "^File '.*/openhttp\.c'$" coverage/library/gcov-summary.txt | sed -n 's/^Lines executed:\([0-9.]*\)%.*/\1/p' | head -n 1)
+          if [ -z "$percent" ]; then
+            echo "no line coverage figure for openhttp.c" >&2
+            exit 1
+          fi
+          if ! awk -v p="$percent" 'BEGIN { exit !(p > 0) }'; then
+            echo "library line coverage is ${percent}%" >&2
+            exit 1
+          fi
+          echo "library line coverage: ${percent}%"
       - uses: actions/upload-artifact@v7
         with:
           name: coverage
