@@ -27,8 +27,9 @@ typedef struct {
 } oh_error;
 
 typedef struct {
-    uint32_t max_request_line;       /* Bytes excluding CRLF; 0 = default. */
-    uint32_t max_header_line;        /* Bytes excluding CRLF; 0 = default. */
+    uint32_t max_request_line; /* Bytes excluding CRLF; 0 = default. */
+    /* Header, trailer and chunk-size lines, bytes excluding CRLF. */
+    uint32_t max_header_line;        /* 0 = default. */
     uint32_t max_header_count;       /* Headers and trailers; 0 = default. */
     uint64_t max_total_header_bytes; /* Bytes; 0 = default. */
     uint64_t max_body_bytes;         /* 0 = default; UINT64_MAX = unlimited. */

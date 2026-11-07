@@ -310,10 +310,18 @@ static oh_status process_header_byte(oh_parser *p, unsigned char c)
     return OH_OK;
 }
 
+/*
+ * The chunk-size line uses line_len as its byte count, which is zero at the
+ * start of every chunk-size line. CR and LF are not counted, like header lines.
+ */
 static oh_status process_chunk_size_byte(oh_parser *p, unsigned char c)
 {
     int digit = hex_value(c);
 
+    if (p->line_len >= p->options.max_header_line) {
+        return fail(p, OH_LIMIT_EXCEEDED, p->bytes_consumed);
+    }
+    p->line_len++;
     if (digit < 0) {
         return fail(p, OH_SYNTAX_ERROR, p->bytes_consumed);
     }

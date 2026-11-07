@@ -2222,6 +2222,82 @@ static void test_trailer_count_limit(void)
                      OH_LIMIT_EXCEEDED, 62);
 }
 
+/*
+ * The chunk-size line is bounded by max_header_line, counting digits and not
+ * CRLF. The count restarts for every chunk. Each stream below starts its
+ * chunk-size line at offset 47, after the 47-byte header block.
+ */
+static void test_chunk_size_line_limit(void)
+{
+    static const char head[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n";
+    const size_t head_len = sizeof(head) - 1;
+    static char buf[8300];
+
+    /* Default limit of 8192: 8192 digits, the last one being 1, is accepted. */
+    memcpy(buf, head, head_len);
+    memset(buf + head_len, '0', 8191);
+    put_bytes(buf + head_len + 8191, "1\r\nA\r\n0\r\n\r\n",
+              sizeof("1\r\nA\r\n0\r\n\r\n") - 1);
+    size_t len = head_len + 8191 + (sizeof("1\r\nA\r\n0\r\n\r\n") - 1);
+    capture cap;
+    capture_init(&cap);
+    oh_parser *parser = create_with_capture(NULL, &cap);
+    REQUIRE(oh_parser_feed(parser, buf, len) == OH_OK);
+    REQUIRE(oh_parser_finish(parser) == OH_OK);
+    REQUIRE(oh_parser_bytes_consumed(parser) == len);
+    oh_parser_destroy(parser);
+    capture_destroy(&cap);
+
+    /* 8193 digits: the 8193rd digit at offset 47 + 8192 = 8239 is over. */
+    memcpy(buf, head, head_len);
+    memset(buf + head_len, '0', 8192);
+    put_bytes(buf + head_len + 8192, "1\r\nA\r\n0\r\n\r\n",
+              sizeof("1\r\nA\r\n0\r\n\r\n") - 1);
+    len = head_len + 8192 + (sizeof("1\r\nA\r\n0\r\n\r\n") - 1);
+    expect_error_run("chunk-size-default-plus1", NULL, buf, len,
+                     OH_LIMIT_EXCEEDED, head_len + 8192);
+
+    /*
+     * max_header_line = 26. The Transfer-Encoding line is exactly 26 bytes, so
+     * it is accepted. Each chunk-size line has 20 digits, so 40 digits are read
+     * in total and the count must restart for the second chunk.
+     */
+    oh_options small;
+    memset(&small, 0, sizeof(small));
+    small.max_header_line = 26;
+    memcpy(buf, head, head_len);
+    size_t pos = head_len;
+    for (int i = 0; i < 2; i++) {
+        memset(buf + pos, '0', 19);
+        pos += 19;
+        buf[pos++] = '1';
+        put_bytes(buf + pos, "\r\n", 2);
+        pos += 2;
+        buf[pos++] = (char)('A' + i);
+        put_bytes(buf + pos, "\r\n", 2);
+        pos += 2;
+    }
+    put_bytes(buf + pos, "0\r\n\r\n", 5);
+    pos += 5;
+    capture_init(&cap);
+    parser = create_with_capture(&small, &cap);
+    REQUIRE(oh_parser_feed(parser, buf, pos) == OH_OK);
+    REQUIRE(oh_parser_finish(parser) == OH_OK);
+    REQUIRE(oh_parser_bytes_consumed(parser) == pos);
+    oh_parser_destroy(parser);
+    capture_destroy(&cap);
+
+    /* 27 digits: the 27th, at offset 47 + 26 = 73, is over the limit. */
+    memcpy(buf, head, head_len);
+    memset(buf + head_len, '0', 26);
+    put_bytes(buf + head_len + 26, "1\r\nA\r\n0\r\n\r\n",
+              sizeof("1\r\nA\r\n0\r\n\r\n") - 1);
+    len = head_len + 26 + (sizeof("1\r\nA\r\n0\r\n\r\n") - 1);
+    expect_error_run("chunk-size-27-digits", &small, buf, len,
+                     OH_LIMIT_EXCEEDED, head_len + 26);
+}
+
 int main(void)
 {
     test_status_strings();
@@ -2236,6 +2312,7 @@ int main(void)
     test_allocation_failures();
     test_empty_chunk_line_after_chunk();
     test_trailer_count_limit();
+    test_chunk_size_line_limit();
     puts("all parser unit tests passed");
     return 0;
 }

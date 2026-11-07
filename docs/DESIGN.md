@@ -102,6 +102,10 @@ the next input byte, which is how pipelining works.
 - Chunk-size line: one or more hexadecimal digits, then CRLF. Leading zeros
   are allowed. Extensions (`;...`), whitespace, signs and any other byte are
   rejected.
+- The chunk-size line is bounded by `max_header_line`. Its byte count is the
+  number of bytes before the CR, leading zeros included, and it restarts at
+  every chunk-size line. The first byte over the limit fails with
+  `OH_LIMIT_EXCEEDED` at its own offset, as header lines do.
 - The size is accumulated in `uint64_t`; an overflowing digit is a syntax error
   at that digit.
 - Chunk data is delivered through `on_body` as it arrives, then CRLF is
@@ -122,8 +126,9 @@ the next input byte, which is how pipelining works.
 Limits are checked per message; counters reset at the start of each request.
 
 - `max_request_line` (default 8192): request-line bytes excluding CRLF.
-- `max_header_line` (default 8192): one header or trailer line's bytes
-  excluding CRLF. Name, colon and value are all counted.
+- `max_header_line` (default 8192): one header, trailer or chunk-size line's
+  bytes excluding CRLF. For header lines, name, colon and value are all counted.
+  For chunk-size lines, the hexadecimal digits are counted.
 - `max_header_count` (default 100): headers and trailers combined in one
   message. The request line is not a header.
 - `max_total_header_bytes` (default 65536): request-line bytes plus every
@@ -152,6 +157,7 @@ follows:
 | Missing version or missing header colon | Offset of the CR ending the line. |
 | Empty chunk-size line | Offset of the CR ending the line. |
 | Line or byte-total limit | Offset of the byte that would exceed the limit. |
+| Chunk-size line over `max_header_line` | Offset of the first byte over the limit. |
 | Header count limit | Offset of the first byte of the excess line. |
 | Content-Length limit | Offset of the first digit of the value. |
 | Chunk total exceeds body limit | Offset of the start of the chunk-size line. |

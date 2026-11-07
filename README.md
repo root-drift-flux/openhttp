@@ -110,7 +110,7 @@ keep its default.
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `max_request_line` | 8192 | Request-line bytes, excluding CRLF. |
-| `max_header_line` | 8192 | One header or trailer line, excluding CRLF. |
+| `max_header_line` | 8192 | One header, trailer or chunk-size line, excluding CRLF. |
 | `max_header_count` | 100 | Headers and trailers in one message. |
 | `max_total_header_bytes` | 65536 | Request line plus all header and trailer lines. |
 | `max_body_bytes` | 64 MiB | Content-Length value or total chunk bytes. `UINT64_MAX` disables it. |
