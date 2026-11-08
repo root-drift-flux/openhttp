@@ -25,6 +25,14 @@ Not supported: HTTP/1.0, HTTP/0.9, HTTP/2, HTTP/3, responses, protocol upgrades,
 chunk extensions (rejected), content decoding, multipart bodies, sockets, TLS,
 and URI validation.
 
+The caller must make three checks that the parser does not make, because it
+only frames messages. First, the `Host` field must be present exactly once with
+a valid value; RFC 9112 section 3.2 requires a 400 response otherwise, and only
+the server knows its host names. Second, trailer fields must not be merged into
+the header fields. Third, the request target is passed through as the raw bytes
+received, not decoded or normalized. The comments in `openhttp.h` give the
+details.
+
 ## Example
 
 ```c
