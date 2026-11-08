@@ -67,6 +67,24 @@ typedef struct {
     void *context; /* Used when the create context argument is NULL. */
 } oh_callbacks;
 
+/*
+ * Caller duties, which the parser does not perform:
+ *
+ * Host. The parser does not check the Host header field. RFC 9112 section 3.2
+ * requires a server to answer 400 (Bad Request) to an HTTP/1.1 request that
+ * has no Host field, more than one Host field, or a Host field with an invalid
+ * value. The parser only frames messages, so the caller must make this check
+ * in on_header or on_headers_complete before it acts on the request.
+ *
+ * Trailers. Trailer fields arrive after the body and are delivered only
+ * through on_trailer. They must not be merged into the header fields, because
+ * a field that arrives after the body must not change a decision made from the
+ * headers.
+ *
+ * Target. The request target is passed through as received. It is not
+ * percent-decoded, normalized, or checked against a path rule.
+ */
+
 /* Returns a stable string; unknown status values return "unknown status". */
 const char *oh_status_string(oh_status status);
 
@@ -81,7 +99,10 @@ oh_status oh_parser_create(const oh_options *options,
                            const oh_callbacks *callbacks, void *context,
                            oh_parser **out_parser, oh_error *out_error);
 
-/* Frees the parser. Passing NULL is allowed. */
+/*
+ * Frees the parser. Passing NULL is allowed. Must not be called from inside a
+ * callback of the same parser (see oh_parser_feed).
+ */
 void oh_parser_destroy(oh_parser *parser);
 
 /*
@@ -89,6 +110,14 @@ void oh_parser_destroy(oh_parser *parser);
  * NULL only when size is 0. Returns OH_OK when all bytes are consumed, or the
  * recorded failure status. After a failure, further feed calls return the
  * same failure until reset or destroy. Invalid arguments do not change state.
+ * Body bytes can be delivered through on_body before a later syntax error in
+ * the same message is found, so after an error the caller must discard the
+ * message and everything it received for it.
+ *
+ * Calling oh_parser_feed, oh_parser_reset or oh_parser_destroy on the same
+ * parser from inside a callback is unsupported. Calling oh_parser_destroy from
+ * a callback is a use after free, because the parser is still running when the
+ * callback returns.
  */
 oh_status oh_parser_feed(oh_parser *parser, const void *data, size_t size);
 
@@ -102,7 +131,7 @@ oh_status oh_parser_finish(oh_parser *parser);
 /*
  * Restores the initial state and resets the stream offset and error. Retains
  * buffers, options, callbacks, and context. Passing NULL is allowed. Calling
- * reset from inside a callback is unsupported.
+ * reset from inside a callback is unsupported (see oh_parser_feed).
  */
 void oh_parser_reset(oh_parser *parser);
 
