@@ -20,6 +20,40 @@ and what has not been verified.
 | CI coverage job, run locally | gcov steps from `.github/workflows/ci.yml` | Line and branch coverage of `openhttp.c` as the unit test binary runs it. The step fails when that figure is 0. |
 | CI sanitizer job, run locally | CMake clang ASan and UBSan build, `ctest` | Unit tests and stress under sanitizers, configured as in `ci.yml`. |
 
+## Framing vectors
+
+`test_framing_vectors` runs fifteen request smuggling and header injection
+inputs. Each has a status and a hand-counted offset. Each is checked as a whole
+buffer, split at every position, and byte by byte. Every run must give the same
+status, error offset and consumed count, and no message-complete callback may
+fire. Body bytes delivered before the error must equal the expected count.
+
+Vectors not in this table are covered by existing cases in the grammar tests,
+for example `cl-then-te`, `te-then-cl`, `duplicate-te`, `cl-overflow` (2^64),
+`chunk-overflow` (17 hex digits), `chunk-ext`, `chunk-space`, `chunk-plus`,
+`folded-space`, `value-nul`, `lf-only` and `bare-cr-request`.
+
+Each rule behind the table was broken once in a copy of the parser. Each break
+was run against the vector test alone, with an unmutated control that passes.
+Each break fails on the vector named below:
+
+| Deliberate breakage | First failing vector |
+| --- | --- |
+| Duplicate Content-Length accepted | `duplicate-cl-different` |
+| Non-digit bytes skipped in Content-Length | `cl-comma` |
+| Mismatch in the Transfer-Encoding prefix ignored | `te-gzip-then-chunked` (offset 43, expected 36) |
+| Longer Transfer-Encoding value accepted | `te-chunked-chunked` |
+| Vertical tab accepted as header value and trailing whitespace | `te-chunked-vertical-tab` |
+| Space accepted in a field name | `te-space-before-colon` |
+| NUL accepted as a token byte | `nul-in-header-name` |
+| `x` accepted in a chunk size | `chunk-size-hex-prefix` |
+| Leading space accepted in a chunk size | `chunk-size-leading-space` |
+| CR ignored on a chunk-size line | `chunk-size-bare-cr` (offset 49, expected 48) |
+| Any byte accepted after chunk data | `chunk-data-longer-than-size` |
+
+A run that breaks one rule for all lines at once fails earlier tests first, so
+these per-vector results come from running the vector test alone.
+
 ## Split-boundary sweep
 
 Each sample in the unit tests is fed whole, one byte at a time, and split at
