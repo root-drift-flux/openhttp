@@ -2298,6 +2298,157 @@ static void test_chunk_size_line_limit(void)
                      OH_LIMIT_EXCEEDED, head_len + 26);
 }
 
+/*
+ * Framing and header-injection vectors that a request smuggling attack relies
+ * on. Each entry gives the exact status and offset, counted by hand from the
+ * byte layout: the request line is 17 bytes with CRLF, and the
+ * Transfer-Encoding header block up to the first chunk-size line is 47 bytes.
+ * body_bytes is the body delivered before the error, which is 0 unless the
+ * error comes after chunk data has been delivered. Each vector is checked as a
+ * whole buffer, split at every position, and byte by byte. No message-complete
+ * callback may fire.
+ */
+struct smuggling_vector {
+    const char *name;
+    const char *data;
+    size_t len;
+    oh_status status;
+    uint64_t offset;
+    size_t body_bytes;
+};
+
+static int captured_message_complete(const capture *cap)
+{
+    for (size_t i = 0; i < cap->count; i++) {
+        if (cap->events[i].kind == EV_MESSAGE_COMPLETE) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void check_vector_result(const char *phase,
+                                const struct smuggling_vector *v,
+                                oh_parser *parser, const capture *cap,
+                                oh_status status)
+{
+    oh_error error;
+    error.code = OH_OK;
+    error.offset = 0;
+    REQUIRE(oh_parser_error(parser, &error) == OH_OK);
+    if (status != v->status || oh_parser_finish(parser) != v->status ||
+        error.code != v->status || error.offset != v->offset ||
+        oh_parser_bytes_consumed(parser) != v->offset ||
+        cap->body_len != v->body_bytes || captured_message_complete(cap)) {
+        fprintf(stderr,
+                "framing vector %s (%s): status %d, error %d at offset %" PRIu64
+                " (expected %d at %" PRIu64 "), body %zu (expected %zu)\n",
+                v->name, phase, (int)status, (int)error.code, error.offset,
+                (int)v->status, v->offset, cap->body_len, v->body_bytes);
+    }
+    REQUIRE(status == v->status);
+    REQUIRE(oh_parser_finish(parser) == v->status);
+    REQUIRE(error.code == v->status);
+    REQUIRE(error.offset == v->offset);
+    REQUIRE(oh_parser_bytes_consumed(parser) == v->offset);
+    REQUIRE(cap->body_len == v->body_bytes);
+    REQUIRE(!captured_message_complete(cap));
+}
+
+static void test_framing_vectors(void)
+{
+    static const char dup_cl_different[] =
+        "POST / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n";
+    static const char cl_comma[] =
+        "POST / HTTP/1.1\r\nContent-Length: 5, 5\r\n\r\n";
+    static const char cl_minus[] =
+        "POST / HTTP/1.1\r\nContent-Length: -5\r\n\r\n";
+    static const char cl_hex[] =
+        "POST / HTTP/1.1\r\nContent-Length: 0x5\r\n\r\n";
+    static const char cl_inner_space[] =
+        "POST / HTTP/1.1\r\nContent-Length: 5 5\r\n\r\n";
+    static const char te_chunked_chunked[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked, chunked\r\n\r\n";
+    static const char te_gzip_then_chunked[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: gzip, chunked\r\n\r\n";
+    static const char te_xchunked[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: xchunked\r\n\r\n";
+    static const char te_chunked_vt[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\x0b\r\n\r\n";
+    static const char te_space_before_colon[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding : chunked\r\n\r\n";
+    static const char nul_in_name[] = "POST / HTTP/1.1\r\nX\0: a\r\n\r\n";
+    static const char chunk_hex_prefix[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0x5\r\n";
+    static const char chunk_leading_space[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n 5\r\n";
+    static const char chunk_bare_cr_size[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n4\rX";
+    static const char chunk_data_longer[] =
+        "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "1\r\nAB\r\n0\r\n\r\n";
+
+#define FRAMING_VECTOR(name_, data_, offset_, body_)                     \
+    {                                                                    \
+        name_, data_, sizeof(data_) - 1, OH_SYNTAX_ERROR, offset_, body_ \
+    }
+    static const struct smuggling_vector table[] = {
+        FRAMING_VECTOR("duplicate-cl-different", dup_cl_different, 36, 0),
+        FRAMING_VECTOR("cl-comma", cl_comma, 34, 0),
+        FRAMING_VECTOR("cl-minus", cl_minus, 33, 0),
+        FRAMING_VECTOR("cl-hex", cl_hex, 34, 0),
+        FRAMING_VECTOR("cl-inner-space", cl_inner_space, 34, 0),
+        FRAMING_VECTOR("te-chunked-chunked", te_chunked_chunked, 43, 0),
+        FRAMING_VECTOR("te-gzip-then-chunked", te_gzip_then_chunked, 36, 0),
+        FRAMING_VECTOR("te-xchunked", te_xchunked, 36, 0),
+        FRAMING_VECTOR("te-chunked-vertical-tab", te_chunked_vt, 43, 0),
+        FRAMING_VECTOR("te-space-before-colon", te_space_before_colon, 34, 0),
+        FRAMING_VECTOR("nul-in-header-name", nul_in_name, 18, 0),
+        FRAMING_VECTOR("chunk-size-hex-prefix", chunk_hex_prefix, 48, 0),
+        FRAMING_VECTOR("chunk-size-leading-space", chunk_leading_space, 47, 0),
+        FRAMING_VECTOR("chunk-size-bare-cr", chunk_bare_cr_size, 48, 0),
+        FRAMING_VECTOR("chunk-data-longer-than-size", chunk_data_longer, 51, 1),
+    };
+#undef FRAMING_VECTOR
+
+    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+        const struct smuggling_vector *v = &table[i];
+        capture cap;
+        oh_parser *parser;
+        oh_status status;
+
+        capture_init(&cap);
+        parser = create_with_capture(NULL, &cap);
+        status = oh_parser_feed(parser, v->data, v->len);
+        check_vector_result("whole", v, parser, &cap, status);
+        oh_parser_destroy(parser);
+        capture_destroy(&cap);
+
+        for (size_t split = 0; split <= v->len; split++) {
+            capture_init(&cap);
+            parser = create_with_capture(NULL, &cap);
+            status = oh_parser_feed(parser, v->data, split);
+            if (status == OH_OK) {
+                status =
+                    oh_parser_feed(parser, v->data + split, v->len - split);
+            }
+            check_vector_result("split", v, parser, &cap, status);
+            oh_parser_destroy(parser);
+            capture_destroy(&cap);
+        }
+
+        capture_init(&cap);
+        parser = create_with_capture(NULL, &cap);
+        status = OH_OK;
+        for (size_t j = 0; j < v->len && status == OH_OK; j++) {
+            status = oh_parser_feed(parser, v->data + j, 1);
+        }
+        check_vector_result("byte", v, parser, &cap, status);
+        oh_parser_destroy(parser);
+        capture_destroy(&cap);
+    }
+}
+
 int main(void)
 {
     test_status_strings();
@@ -2313,6 +2464,7 @@ int main(void)
     test_empty_chunk_line_after_chunk();
     test_trailer_count_limit();
     test_chunk_size_line_limit();
+    test_framing_vectors();
     puts("all parser unit tests passed");
     return 0;
 }
