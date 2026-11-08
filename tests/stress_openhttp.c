@@ -359,6 +359,11 @@ static void run_stream(uint32_t stream_seed, unsigned long requests,
     CHECK(error.code == OH_OK);
     CHECK(error.offset == wire.len);
 
+    /* Both traces must exist and be non-empty before they are compared, so the
+     * comparison never reads through a NULL pointer. Every generated stream
+     * has at least one request, so an empty trace is a failure. */
+    CHECK(expect.trace.data != NULL && expect.trace.len > 0);
+    CHECK(actual_state->trace.data != NULL && actual_state->trace.len > 0);
     CHECK(actual_state->trace.len == expect.trace.len);
     CHECK(memcmp(actual_state->trace.data, expect.trace.data,
                  expect.trace.len) == 0);

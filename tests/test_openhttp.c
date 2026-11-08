@@ -157,6 +157,15 @@ static void append_body(capture *cap, const char *data, size_t len)
     cap->body_len += len;
 }
 
+/* True when the captured body begins with the expected bytes. A NULL body or a
+ * body shorter than len is a mismatch, never a read. */
+static int body_starts_with(const capture *cap, const char *expected,
+                            size_t len)
+{
+    return cap->body != NULL && cap->body_len >= len &&
+           memcmp(cap->body, expected, len) == 0;
+}
+
 static int check_callback_start(capture *cap, void *context)
 {
     if (context == cap->expected_context) {
@@ -309,7 +318,8 @@ static int events_equal(const capture_event *a, const capture_event *b)
             return 0;
         }
         if (a->lens[i] != 0 &&
-            memcmp(a->parts[i], b->parts[i], a->lens[i]) != 0) {
+            (a->parts[i] == NULL || b->parts[i] == NULL ||
+             memcmp(a->parts[i], b->parts[i], a->lens[i]) != 0)) {
             return 0;
         }
     }
@@ -325,7 +335,8 @@ static int captures_equal(const capture *a, const capture *b)
     if (a->body_len != b->body_len) {
         return 0;
     }
-    if (a->body_len != 0 && memcmp(a->body, b->body, a->body_len) != 0) {
+    if (a->body_len != 0 && (a->body == NULL || b->body == NULL ||
+                             memcmp(a->body, b->body, a->body_len) != 0)) {
         return 0;
     }
     size_t ia = 0;
@@ -354,6 +365,7 @@ static void expect_part(const capture_event *event, int index,
     REQUIRE(event->lens[index] == expected_len);
     if (expected_len != 0) {
         REQUIRE(expected != NULL);
+        REQUIRE(event->parts[index] != NULL);
         REQUIRE(memcmp(event->parts[index], expected, expected_len) == 0);
     }
 }
@@ -447,7 +459,9 @@ static void expect_ok_run(const char *name, const oh_options *options,
 static size_t index_of(const char *data, size_t len, const char *needle)
 {
     size_t needle_len = strlen(needle);
+    REQUIRE(needle_len > 0);
     REQUIRE(needle_len <= len);
+    REQUIRE(data != NULL);
     for (size_t i = 0; i + needle_len <= len; i++) {
         if (memcmp(data + i, needle, needle_len) == 0) {
             return i;
@@ -551,7 +565,7 @@ static void test_valid_grammar(void)
         "GET /3 HTTP/1.1\r\n\r\n";
     expect_ok_run("pipelined", NULL, pipelined, sizeof(pipelined) - 1, &cap);
     REQUIRE(cap.body_len == 3);
-    REQUIRE(memcmp(cap.body, "abc", 3) == 0);
+    REQUIRE(body_starts_with(&cap, "abc", 3));
     size_t event_index = 0;
     expect_request_event(&cap, event_index++, "GET", "/1", "HTTP/1.1");
     expect_slice_event(&cap, event_index++, EV_HEADER, "Host", 4, "a", 1);
@@ -592,7 +606,7 @@ static void test_valid_grammar(void)
     expect_ok_run("chunked-trailers", NULL, chunked_trailers,
                   sizeof(chunked_trailers) - 1, &cap);
     REQUIRE(cap.body_len == 9);
-    REQUIRE(memcmp(cap.body, "Wikipedia", 9) == 0);
+    REQUIRE(body_starts_with(&cap, "Wikipedia", 9));
     event_index = 0;
     expect_request_event(&cap, event_index++, "POST", "/up", "HTTP/1.1");
     expect_slice_event(&cap, event_index++, EV_HEADER, "Transfer-Encoding", 17,
@@ -634,7 +648,7 @@ static void test_valid_grammar(void)
     expect_ok_run("chunked-leading-zeroes", NULL, chunked_zeros,
                   sizeof(chunked_zeros) - 1, &cap);
     REQUIRE(cap.body_len == 4);
-    REQUIRE(memcmp(cap.body, "test", 4) == 0);
+    REQUIRE(body_starts_with(&cap, "test", 4));
     capture_clear(&cap);
 
     static const char split_body[] =
@@ -646,7 +660,7 @@ static void test_valid_grammar(void)
     REQUIRE(oh_parser_feed(parser, "llo", 3) == OH_OK);
     REQUIRE(oh_parser_finish(parser) == OH_OK);
     REQUIRE(cap.body_len == 5);
-    REQUIRE(memcmp(cap.body, "hello", 5) == 0);
+    REQUIRE(body_starts_with(&cap, "hello", 5));
     REQUIRE(cap.count == 6);
     REQUIRE(cap.events[3].kind == EV_BODY && cap.events[3].number == 2);
     REQUIRE(cap.events[4].kind == EV_BODY && cap.events[4].number == 3);
@@ -913,7 +927,7 @@ static void test_invalid_grammar(void)
                 OH_OK);
         REQUIRE(oh_parser_finish(parser) == OH_INCOMPLETE);
         REQUIRE(cap.body_len == 3);
-        REQUIRE(memcmp(cap.body, "abc", 3) == 0);
+        REQUIRE(body_starts_with(&cap, "abc", 3));
         REQUIRE(cap.count == 5);
         REQUIRE(cap.events[3].kind == EV_BODY);
         REQUIRE(cap.events[4].kind == EV_MESSAGE_COMPLETE);
@@ -1280,7 +1294,7 @@ static void test_limits_and_boundaries(void)
         REQUIRE(error.offset == 55);
         REQUIRE(oh_parser_bytes_consumed(parser) == 55);
         REQUIRE(cap.body_len == 3);
-        REQUIRE(memcmp(cap.body, "abc", 3) == 0);
+        REQUIRE(body_starts_with(&cap, "abc", 3));
         /* REQUEST, HEADER(Transfer-Encoding), HEADERS_COMPLETE, BODY. */
         REQUIRE(cap.count == 4);
         oh_parser_destroy(parser);
@@ -1758,7 +1772,7 @@ static void test_finish_and_partial(void)
     REQUIRE(cap.body_len == 2);
     REQUIRE(oh_parser_feed(parser, "c", 1) == OH_OK);
     REQUIRE(oh_parser_finish(parser) == OH_OK);
-    REQUIRE(cap.body_len == 3 && memcmp(cap.body, "abc", 3) == 0);
+    REQUIRE(cap.body_len == 3 && body_starts_with(&cap, "abc", 3));
     oh_parser_reset(parser);
     capture_clear(&cap);
 
@@ -1773,7 +1787,7 @@ static void test_finish_and_partial(void)
     REQUIRE(oh_parser_finish(parser) == OH_INCOMPLETE);
     REQUIRE(oh_parser_feed(parser, "\r\n", 2) == OH_OK);
     REQUIRE(oh_parser_finish(parser) == OH_OK);
-    REQUIRE(cap.body_len == 3 && memcmp(cap.body, "abc", 3) == 0);
+    REQUIRE(cap.body_len == 3 && body_starts_with(&cap, "abc", 3));
     oh_parser_reset(parser);
     capture_clear(&cap);
 
@@ -2038,7 +2052,8 @@ static oh_status probe_header(void *context, const char *name, size_t name_len,
 {
     probe *p = context;
     p->headers++;
-    if (name_len == 14 && memcmp(name, "Content-Lengtx", 14) == 0) {
+    if (name_len == 14 && name != NULL &&
+        memcmp(name, "Content-Lengtx", 14) == 0) {
         p->name_ok = 1;
     }
     if (value_len == 1 && value[0] == '5') {
