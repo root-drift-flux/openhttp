@@ -10,7 +10,7 @@ CR line endings, and obs-fold continuation lines.
 
 ## Status
 
-Version 1.0.0. The parser, tests, stress harness, libFuzzer harness, benchmark,
+Version 2.0.0. The parser, tests, stress harness, libFuzzer harness, benchmark,
 Makefile, CMake package and CI workflow are in this repository. Local checks are
 described in [docs/TESTING.md](docs/TESTING.md), including what has not been
 verified. Measured numbers are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
@@ -157,7 +157,7 @@ CMake options: `OPENHTTP_BUILD_TESTS`, `OPENHTTP_BUILD_STRESS`,
 After installing, consume the library with:
 
 ```cmake
-find_package(openhttp 1.0 CONFIG REQUIRED)
+find_package(openhttp 2.0 CONFIG REQUIRED)
 target_link_libraries(your_target PRIVATE openhttp::openhttp)
 ```
 

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(openhttp_consumer LANGUAGES C CXX)
 
-find_package(openhttp 1.0 CONFIG REQUIRED)
+find_package(openhttp 2.0 CONFIG REQUIRED)
 
 add_executable(openhttp_c_consumer main.c)
 target_compile_features(openhttp_c_consumer PRIVATE c_std_11)
