@@ -1612,6 +1612,18 @@ static void test_split_boundary_sweep(void)
           { 0, 0, 0, 0, UINT64_MAX },
           OH_SYNTAX_ERROR,
           OH_SYNTAX_ERROR },
+        /* A second chunk of UINT64_MAX after a non-zero total must fail at
+         * the chunk-size line, not wrap the running total. */
+        { "chunk-total-wrap",
+          "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+          "1\r\nx\r\nFFFFFFFFFFFFFFFF\r\n",
+          sizeof("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+                 "1\r\nx\r\nFFFFFFFFFFFFFFFF\r\n") -
+              1,
+          1,
+          { 0, 0, 0, 0, UINT64_MAX },
+          OH_LIMIT_EXCEEDED,
+          OH_LIMIT_EXCEEDED },
     };
 #undef PLAIN
 
