@@ -3,20 +3,20 @@
 
 #include <openhttp.h>
 
-typedef struct {
+struct seen {
     int requests;
     int headers;
     int messages;
     size_t body_bytes;
     uint64_t content_length;
-} seen;
+};
 
-static oh_status on_request(void *context, const char *method,
-                            size_t method_len, const char *target,
-                            size_t target_len, const char *version,
-                            size_t version_len)
+static enum oh_status on_request(void *context, const char *method,
+                                 size_t method_len, const char *target,
+                                 size_t target_len, const char *version,
+                                 size_t version_len)
 {
-    seen *s = context;
+    struct seen *s = context;
     (void)target;
     (void)target_len;
     (void)version;
@@ -27,10 +27,11 @@ static oh_status on_request(void *context, const char *method,
     return OH_OK;
 }
 
-static oh_status on_header(void *context, const char *name, size_t name_len,
-                           const char *value, size_t value_len)
+static enum oh_status on_header(void *context, const char *name,
+                                size_t name_len, const char *value,
+                                size_t value_len)
 {
-    seen *s = context;
+    struct seen *s = context;
     (void)name;
     (void)name_len;
     (void)value;
@@ -39,26 +40,26 @@ static oh_status on_header(void *context, const char *name, size_t name_len,
     return OH_OK;
 }
 
-static oh_status on_headers_complete(void *context, uint64_t content_length,
-                                     int chunked)
+static enum oh_status on_headers_complete(void *context,
+                                          uint64_t content_length, int chunked)
 {
-    seen *s = context;
+    struct seen *s = context;
     s->content_length = content_length;
     (void)chunked;
     return OH_OK;
 }
 
-static oh_status on_body(void *context, const char *data, size_t len)
+static enum oh_status on_body(void *context, const char *data, size_t len)
 {
-    seen *s = context;
+    struct seen *s = context;
     (void)data;
     s->body_bytes += len;
     return OH_OK;
 }
 
-static oh_status on_message_complete(void *context)
+static enum oh_status on_message_complete(void *context)
 {
-    seen *s = context;
+    struct seen *s = context;
     s->messages++;
     return OH_OK;
 }
@@ -68,10 +69,10 @@ int main(void)
     static const char request[] =
         "POST /consumer HTTP/1.1\r\nHost: example\r\nContent-Length: 3\r\n\r\n"
         "abc";
-    seen s;
+    struct seen s;
     memset(&s, 0, sizeof(s));
 
-    oh_callbacks callbacks;
+    struct oh_callbacks callbacks;
     memset(&callbacks, 0, sizeof(callbacks));
     callbacks.on_request = on_request;
     callbacks.on_header = on_header;
@@ -80,7 +81,7 @@ int main(void)
     callbacks.on_message_complete = on_message_complete;
     callbacks.context = &s;
 
-    oh_parser *parser = NULL;
+    struct oh_parser *parser = NULL;
     if (oh_parser_create(NULL, &callbacks, NULL, &parser, NULL) != OH_OK) {
         return 1;
     }

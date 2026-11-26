@@ -29,25 +29,25 @@ static void put_bytes(void *dst, const char *src, size_t n)
         }                                                              \
     } while (0)
 
-typedef enum {
+enum event_kind {
     EV_REQUEST,
     EV_HEADER,
     EV_HEADERS_COMPLETE,
     EV_BODY,
     EV_MESSAGE_COMPLETE,
     EV_TRAILER
-} event_kind;
+};
 
-typedef struct {
-    event_kind kind;
+struct capture_event {
+    enum event_kind kind;
     char *parts[3];
     size_t lens[3];
     uint64_t number;
     int flag;
-} capture_event;
+};
 
-typedef struct {
-    capture_event *events;
+struct capture {
+    struct capture_event *events;
     size_t count;
     size_t capacity;
     unsigned char *body;
@@ -55,12 +55,12 @@ typedef struct {
     size_t body_capacity;
     int calls;
     int abort_at;
-    oh_status abort_status;
+    enum oh_status abort_status;
     int aborted;
     int bad_body;
     void *expected_context;
     int context_mismatch;
-} capture;
+};
 
 static void *xmalloc(size_t size)
 {
@@ -82,14 +82,14 @@ static void *xrealloc(void *ptr, size_t size)
     return next;
 }
 
-static void capture_init(capture *cap)
+static void capture_init(struct capture *cap)
 {
     memset(cap, 0, sizeof(*cap));
     cap->abort_status = OH_ABORTED;
     cap->expected_context = cap;
 }
 
-static void capture_clear(capture *cap)
+static void capture_clear(struct capture *cap)
 {
     for (size_t i = 0; i < cap->count; i++) {
         for (int part = 0; part < 3; part++) {
@@ -99,7 +99,7 @@ static void capture_clear(capture *cap)
     free(cap->events);
     free(cap->body);
     int abort_at = cap->abort_at;
-    oh_status abort_status = cap->abort_status;
+    enum oh_status abort_status = cap->abort_status;
     void *expected_context = cap->expected_context;
     memset(cap, 0, sizeof(*cap));
     cap->abort_at = abort_at;
@@ -107,26 +107,27 @@ static void capture_clear(capture *cap)
     cap->expected_context = expected_context;
 }
 
-static void capture_destroy(capture *cap)
+static void capture_destroy(struct capture *cap)
 {
     capture_clear(cap);
 }
 
-static capture_event *add_event(capture *cap, event_kind kind)
+static struct capture_event *add_event(struct capture *cap,
+                                       enum event_kind kind)
 {
     if (cap->count == cap->capacity) {
         size_t next = cap->capacity == 0 ? 16 : cap->capacity * 2;
         cap->events = xrealloc(cap->events, next * sizeof(*cap->events));
         cap->capacity = next;
     }
-    capture_event *event = &cap->events[cap->count++];
+    struct capture_event *event = &cap->events[cap->count++];
     memset(event, 0, sizeof(*event));
     event->kind = kind;
     return event;
 }
 
-static void set_event_part(capture_event *event, int index, const char *data,
-                           size_t len)
+static void set_event_part(struct capture_event *event, int index,
+                           const char *data, size_t len)
 {
     REQUIRE(index >= 0 && index < 3);
     if (len == 0) {
@@ -141,7 +142,7 @@ static void set_event_part(capture_event *event, int index, const char *data,
     event->lens[index] = len;
 }
 
-static void append_body(capture *cap, const char *data, size_t len)
+static void append_body(struct capture *cap, const char *data, size_t len)
 {
     REQUIRE(len > 0);
     REQUIRE(data != NULL);
@@ -159,14 +160,14 @@ static void append_body(capture *cap, const char *data, size_t len)
 
 /* True when the captured body begins with the expected bytes. A NULL body or a
  * body shorter than len is a mismatch, never a read. */
-static int body_starts_with(const capture *cap, const char *expected,
+static int body_starts_with(const struct capture *cap, const char *expected,
                             size_t len)
 {
     return cap->body != NULL && cap->body_len >= len &&
            memcmp(cap->body, expected, len) == 0;
 }
 
-static int check_callback_start(capture *cap, void *context)
+static int check_callback_start(struct capture *cap, void *context)
 {
     if (context == cap->expected_context) {
         return 1;
@@ -175,7 +176,7 @@ static int check_callback_start(capture *cap, void *context)
     return 0;
 }
 
-static oh_status check_callback_abort(capture *cap)
+static enum oh_status check_callback_abort(struct capture *cap)
 {
     cap->calls++;
     if (cap->abort_at > 0 && cap->calls == cap->abort_at) {
@@ -185,56 +186,57 @@ static oh_status check_callback_abort(capture *cap)
     return OH_OK;
 }
 
-static oh_status cap_on_request(void *context, const char *method,
-                                size_t method_len, const char *target,
-                                size_t target_len, const char *version,
-                                size_t version_len)
+static enum oh_status cap_on_request(void *context, const char *method,
+                                     size_t method_len, const char *target,
+                                     size_t target_len, const char *version,
+                                     size_t version_len)
 {
-    capture *cap = context;
+    struct capture *cap = context;
     if (!check_callback_start(cap, context)) {
         return OH_ABORTED;
     }
     REQUIRE(method != NULL || method_len == 0);
     REQUIRE(target != NULL || target_len == 0);
     REQUIRE(version != NULL || version_len == 0);
-    capture_event *event = add_event(cap, EV_REQUEST);
+    struct capture_event *event = add_event(cap, EV_REQUEST);
     set_event_part(event, 0, method, method_len);
     set_event_part(event, 1, target, target_len);
     set_event_part(event, 2, version, version_len);
     return check_callback_abort(cap);
 }
 
-static oh_status cap_on_header(void *context, const char *name, size_t name_len,
-                               const char *value, size_t value_len)
+static enum oh_status cap_on_header(void *context, const char *name,
+                                    size_t name_len, const char *value,
+                                    size_t value_len)
 {
-    capture *cap = context;
+    struct capture *cap = context;
     if (!check_callback_start(cap, context)) {
         return OH_ABORTED;
     }
     REQUIRE(name != NULL || name_len == 0);
     REQUIRE(value != NULL || value_len == 0);
-    capture_event *event = add_event(cap, EV_HEADER);
+    struct capture_event *event = add_event(cap, EV_HEADER);
     set_event_part(event, 0, name, name_len);
     set_event_part(event, 1, value, value_len);
     return check_callback_abort(cap);
 }
 
-static oh_status cap_on_headers_complete(void *context, uint64_t content_length,
-                                         int chunked)
+static enum oh_status
+cap_on_headers_complete(void *context, uint64_t content_length, int chunked)
 {
-    capture *cap = context;
+    struct capture *cap = context;
     if (!check_callback_start(cap, context)) {
         return OH_ABORTED;
     }
-    capture_event *event = add_event(cap, EV_HEADERS_COMPLETE);
+    struct capture_event *event = add_event(cap, EV_HEADERS_COMPLETE);
     event->number = content_length;
     event->flag = chunked;
     return check_callback_abort(cap);
 }
 
-static oh_status cap_on_body(void *context, const char *data, size_t len)
+static enum oh_status cap_on_body(void *context, const char *data, size_t len)
 {
-    capture *cap = context;
+    struct capture *cap = context;
     if (!check_callback_start(cap, context)) {
         return OH_ABORTED;
     }
@@ -242,14 +244,14 @@ static oh_status cap_on_body(void *context, const char *data, size_t len)
         cap->bad_body = 1;
     }
     append_body(cap, data, len);
-    capture_event *event = add_event(cap, EV_BODY);
+    struct capture_event *event = add_event(cap, EV_BODY);
     event->number = len;
     return check_callback_abort(cap);
 }
 
-static oh_status cap_on_message_complete(void *context)
+static enum oh_status cap_on_message_complete(void *context)
 {
-    capture *cap = context;
+    struct capture *cap = context;
     if (!check_callback_start(cap, context)) {
         return OH_ABORTED;
     }
@@ -257,42 +259,43 @@ static oh_status cap_on_message_complete(void *context)
     return check_callback_abort(cap);
 }
 
-static oh_status cap_on_trailer(void *context, const char *name,
-                                size_t name_len, const char *value,
-                                size_t value_len)
+static enum oh_status cap_on_trailer(void *context, const char *name,
+                                     size_t name_len, const char *value,
+                                     size_t value_len)
 {
-    capture *cap = context;
+    struct capture *cap = context;
     if (!check_callback_start(cap, context)) {
         return OH_ABORTED;
     }
     REQUIRE(name != NULL || name_len == 0);
     REQUIRE(value != NULL || value_len == 0);
-    capture_event *event = add_event(cap, EV_TRAILER);
+    struct capture_event *event = add_event(cap, EV_TRAILER);
     set_event_part(event, 0, name, name_len);
     set_event_part(event, 1, value, value_len);
     return check_callback_abort(cap);
 }
 
-static oh_callbacks capture_callbacks(void)
+static struct oh_callbacks capture_callbacks(void)
 {
-    oh_callbacks callbacks = { cap_on_request,
-                               cap_on_header,
-                               cap_on_headers_complete,
-                               cap_on_body,
-                               cap_on_message_complete,
-                               cap_on_trailer,
-                               NULL };
+    struct oh_callbacks callbacks = { cap_on_request,
+                                      cap_on_header,
+                                      cap_on_headers_complete,
+                                      cap_on_body,
+                                      cap_on_message_complete,
+                                      cap_on_trailer,
+                                      NULL };
     return callbacks;
 }
 
-static oh_parser *create_with_capture(const oh_options *options, capture *cap)
+static struct oh_parser *create_with_capture(const struct oh_options *options,
+                                             struct capture *cap)
 {
-    oh_callbacks callbacks = capture_callbacks();
-    oh_parser *parser = NULL;
-    oh_error error;
+    struct oh_callbacks callbacks = capture_callbacks();
+    struct oh_parser *parser = NULL;
+    struct oh_error error;
     error.code = OH_SYNTAX_ERROR;
     error.offset = 999;
-    oh_status status =
+    enum oh_status status =
         oh_parser_create(options, &callbacks, cap, &parser, &error);
     REQUIRE(status == OH_OK);
     REQUIRE(parser != NULL);
@@ -301,7 +304,8 @@ static oh_parser *create_with_capture(const oh_options *options, capture *cap)
     return parser;
 }
 
-static int events_equal(const capture_event *a, const capture_event *b)
+static int events_equal(const struct capture_event *a,
+                        const struct capture_event *b)
 {
     if (a->kind != b->kind) {
         return 0;
@@ -326,7 +330,7 @@ static int events_equal(const capture_event *a, const capture_event *b)
     return 1;
 }
 
-static int captures_equal(const capture *a, const capture *b)
+static int captures_equal(const struct capture *a, const struct capture *b)
 {
     if (a->bad_body || b->bad_body || a->context_mismatch ||
         b->context_mismatch) {
@@ -359,7 +363,7 @@ static int captures_equal(const capture *a, const capture *b)
     }
 }
 
-static void expect_part(const capture_event *event, int index,
+static void expect_part(const struct capture_event *event, int index,
                         const char *expected, size_t expected_len)
 {
     REQUIRE(event->lens[index] == expected_len);
@@ -370,44 +374,44 @@ static void expect_part(const capture_event *event, int index,
     }
 }
 
-static void expect_request_event(const capture *cap, size_t index,
+static void expect_request_event(const struct capture *cap, size_t index,
                                  const char *method, const char *target,
                                  const char *version)
 {
     REQUIRE(index < cap->count);
-    const capture_event *event = &cap->events[index];
+    const struct capture_event *event = &cap->events[index];
     REQUIRE(event->kind == EV_REQUEST);
     expect_part(event, 0, method, strlen(method));
     expect_part(event, 1, target, strlen(target));
     expect_part(event, 2, version, strlen(version));
 }
 
-static void expect_slice_event(const capture *cap, size_t index,
-                               event_kind kind, const char *name,
+static void expect_slice_event(const struct capture *cap, size_t index,
+                               enum event_kind kind, const char *name,
                                size_t name_len, const char *value,
                                size_t value_len)
 {
     REQUIRE(index < cap->count);
-    const capture_event *event = &cap->events[index];
+    const struct capture_event *event = &cap->events[index];
     REQUIRE(event->kind == kind);
     expect_part(event, 0, name, name_len);
     expect_part(event, 1, value, value_len);
 }
 
-static void expect_error_run(const char *name, const oh_options *options,
-                             const char *data, size_t len, oh_status expected,
-                             uint64_t expected_offset)
+static void expect_error_run(const char *name, const struct oh_options *options,
+                             const char *data, size_t len,
+                             enum oh_status expected, uint64_t expected_offset)
 {
     (void)name;
-    capture cap;
+    struct capture cap;
     capture_init(&cap);
-    oh_parser *parser = create_with_capture(options, &cap);
-    oh_status status = oh_parser_feed(parser, data, len);
+    struct oh_parser *parser = create_with_capture(options, &cap);
+    enum oh_status status = oh_parser_feed(parser, data, len);
     if (status != expected) {
         fprintf(stderr, "unexpected feed status: %s\n", name);
     }
     REQUIRE(status == expected);
-    oh_error error;
+    struct oh_error error;
     REQUIRE(oh_parser_error(parser, &error) == OH_OK);
     if (error.code != expected || error.offset != expected_offset) {
         fprintf(stderr,
@@ -429,22 +433,22 @@ static void expect_error_run(const char *name, const oh_options *options,
     capture_destroy(&cap);
 }
 
-static void expect_ok_run(const char *name, const oh_options *options,
-                          const char *data, size_t len, capture *out_cap)
+static void expect_ok_run(const char *name, const struct oh_options *options,
+                          const char *data, size_t len, struct capture *out_cap)
 {
-    capture local;
-    capture *cap = out_cap != NULL ? out_cap : &local;
+    struct capture local;
+    struct capture *cap = out_cap != NULL ? out_cap : &local;
     if (out_cap == NULL) {
         capture_init(cap);
     }
-    oh_parser *parser = create_with_capture(options, cap);
-    oh_status status = oh_parser_feed(parser, data, len);
+    struct oh_parser *parser = create_with_capture(options, cap);
+    enum oh_status status = oh_parser_feed(parser, data, len);
     if (status != OH_OK) {
         fprintf(stderr, "unexpected feed error for %s: %d\n", name,
                 (int)status);
     }
     REQUIRE(status == OH_OK);
-    oh_error error;
+    struct oh_error error;
     REQUIRE(oh_parser_error(parser, &error) == OH_OK);
     REQUIRE(error.code == OH_OK);
     REQUIRE(error.offset == len);
@@ -481,15 +485,15 @@ static void test_status_strings(void)
     REQUIRE(strcmp(oh_status_string(OH_SYNTAX_ERROR), "syntax error") == 0);
     REQUIRE(strcmp(oh_status_string(OH_LIMIT_EXCEEDED), "limit exceeded") == 0);
     REQUIRE(strcmp(oh_status_string(OH_ABORTED), "aborted") == 0);
-    REQUIRE(strcmp(oh_status_string((oh_status)42), /* NOLINT */
+    REQUIRE(strcmp(oh_status_string((enum oh_status)42), /* NOLINT */
                    "unknown status") == 0);
-    REQUIRE(strcmp(oh_status_string((oh_status)-99), /* NOLINT */
+    REQUIRE(strcmp(oh_status_string((enum oh_status) - 99), /* NOLINT */
                    "unknown status") == 0);
 }
 
 static void test_valid_grammar(void)
 {
-    capture cap;
+    struct capture cap;
     capture_init(&cap);
 
     static const char minimal[] = "GET / HTTP/1.1\r\n\r\n";
@@ -653,7 +657,7 @@ static void test_valid_grammar(void)
 
     static const char split_body[] =
         "POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\n";
-    oh_parser *parser = create_with_capture(NULL, &cap);
+    struct oh_parser *parser = create_with_capture(NULL, &cap);
     REQUIRE(oh_parser_feed(parser, split_body, sizeof(split_body) - 1) ==
             OH_OK);
     REQUIRE(oh_parser_feed(parser, "he", 2) == OH_OK);
@@ -671,15 +675,15 @@ static void test_valid_grammar(void)
     /* Optional callbacks may be NULL. */
     static const char optional[] =
         "POST / HTTP/1.1\r\nContent-Length: 2\r\nX-A: b\r\n\r\nhi";
-    oh_callbacks optional_callbacks = { cap_on_request,
-                                        NULL,
-                                        cap_on_headers_complete,
-                                        NULL,
-                                        cap_on_message_complete,
-                                        NULL,
-                                        NULL };
+    struct oh_callbacks optional_callbacks = { cap_on_request,
+                                               NULL,
+                                               cap_on_headers_complete,
+                                               NULL,
+                                               cap_on_message_complete,
+                                               NULL,
+                                               NULL };
     parser = NULL;
-    oh_error create_error;
+    struct oh_error create_error;
     REQUIRE(oh_parser_create(NULL, &optional_callbacks, &cap, &parser,
                              &create_error) == OH_OK);
     REQUIRE(oh_parser_feed(parser, optional, sizeof(optional) - 1) == OH_OK);
@@ -696,7 +700,7 @@ static void test_valid_grammar(void)
     static const char discarded_trailer[] =
         "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
         "1\r\nx\r\n0\r\nX-T: y\r\n\r\n";
-    oh_callbacks no_trailer = capture_callbacks();
+    struct oh_callbacks no_trailer = capture_callbacks();
     no_trailer.on_trailer = NULL;
     parser = NULL;
     REQUIRE(oh_parser_create(NULL, &no_trailer, &cap, &parser, &create_error) ==
@@ -898,13 +902,13 @@ static void test_invalid_grammar(void)
     static const char short_body[] =
         "POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\nabc";
     {
-        capture cap;
+        struct capture cap;
         capture_init(&cap);
-        oh_parser *parser = create_with_capture(NULL, &cap);
+        struct oh_parser *parser = create_with_capture(NULL, &cap);
         REQUIRE(oh_parser_feed(parser, short_body, sizeof(short_body) - 1) ==
                 OH_OK);
         REQUIRE(oh_parser_finish(parser) == OH_INCOMPLETE);
-        oh_error error;
+        struct oh_error error;
         REQUIRE(oh_parser_error(parser, &error) == OH_OK);
         REQUIRE(error.code == OH_OK);
         REQUIRE(error.offset == sizeof(short_body) - 1);
@@ -920,9 +924,9 @@ static void test_invalid_grammar(void)
     static const char long_body[] =
         "POST / HTTP/1.1\r\nContent-Length: 3\r\n\r\nabcd";
     {
-        capture cap;
+        struct capture cap;
         capture_init(&cap);
-        oh_parser *parser = create_with_capture(NULL, &cap);
+        struct oh_parser *parser = create_with_capture(NULL, &cap);
         REQUIRE(oh_parser_feed(parser, long_body, sizeof(long_body) - 1) ==
                 OH_OK);
         REQUIRE(oh_parser_finish(parser) == OH_INCOMPLETE);
@@ -939,7 +943,7 @@ static void test_invalid_grammar(void)
     static const char long_body_bad_next[] =
         "POST / HTTP/1.1\r\nContent-Length: 3\r\n\r\nabc\x01";
     {
-        oh_options options = { 0, 0, 0, 0, 0 };
+        struct oh_options options = { 0, 0, 0, 0, 0 };
         expect_error_run("long-body-bad-next", &options, long_body_bad_next,
                          sizeof(long_body_bad_next) - 1, OH_SYNTAX_ERROR,
                          sizeof(long_body_bad_next) - 2);
@@ -963,7 +967,7 @@ static void test_limits_and_boundaries(void)
 
     /* Request line boundary and boundary+1 with configured limit. */
     {
-        oh_options options = { 0, 0, 0, 0, 0 };
+        struct oh_options options = { 0, 0, 0, 0, 0 };
         options.max_request_line = 32;
         char line[64];
         /* Target length 19 gives a request line of 32 bytes. */
@@ -1004,7 +1008,7 @@ static void test_limits_and_boundaries(void)
 
     /* Header line boundary and boundary+1. */
     {
-        oh_options options = { 0, 0, 0, 0, 0 };
+        struct oh_options options = { 0, 0, 0, 0, 0 };
         options.max_header_line = 8;
         char data[128];
         int written =
@@ -1042,7 +1046,7 @@ static void test_limits_and_boundaries(void)
 
     /* Header count boundary and boundary+1, including trailers. */
     {
-        oh_options options = { 0, 0, 0, 0, 0 };
+        struct oh_options options = { 0, 0, 0, 0, 0 };
         options.max_header_count = 2;
         static const char two_headers[] =
             "GET / HTTP/1.1\r\nA: 1\r\nB: 2\r\n\r\n";
@@ -1053,7 +1057,7 @@ static void test_limits_and_boundaries(void)
         expect_error_run("header-count-plus1", &options, three_headers,
                          sizeof(three_headers) - 1, OH_LIMIT_EXCEEDED, 28);
 
-        oh_options options3 = { 0, 0, 3, 0, 0 };
+        struct oh_options options3 = { 0, 0, 3, 0, 0 };
         static const char one_header_one_trailer[] =
             "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nX-A: 1\r\n\r\n"
             "0\r\nX-T: 1\r\n\r\n";
@@ -1110,7 +1114,7 @@ static void test_limits_and_boundaries(void)
 
     /* Total header bytes boundary and boundary+1. */
     {
-        oh_options options = { 0, 0, 0, 0, 0 };
+        struct oh_options options = { 0, 0, 0, 0, 0 };
         options.max_total_header_bytes = 18;
         static const char exact_total[] = "GET / HTTP/1.1\r\nA: b\r\n\r\n";
         expect_ok_run("total-bytes-exact", &options, exact_total,
@@ -1120,7 +1124,7 @@ static void test_limits_and_boundaries(void)
                          sizeof(over_total) - 1, OH_LIMIT_EXCEEDED, 20);
 
         /* Total header bytes include raw OWS in header lines. */
-        oh_options raw_options = { 0, 0, 0, 0, 0 };
+        struct oh_options raw_options = { 0, 0, 0, 0, 0 };
         raw_options.max_total_header_bytes = 18;
         static const char ows_over[] = "GET / HTTP/1.1\r\nX: a \r\n\r\n";
         expect_error_run("total-bytes-raw-ows", &raw_options, ows_over,
@@ -1135,7 +1139,7 @@ static void test_limits_and_boundaries(void)
             "0\r\nT: 1\r\n\r\n";
         size_t trailer_start =
             index_of(trailer_total, sizeof(trailer_total) - 1, "T: 1");
-        oh_options trailer_options = { 0, 0, 0, 0, 0 };
+        struct oh_options trailer_options = { 0, 0, 0, 0, 0 };
         /* Request line 15 + Transfer-Encoding header 26 = 41. */
         trailer_options.max_total_header_bytes = 41 + 4;
         expect_ok_run("trailer-total-exact", &trailer_options, trailer_total,
@@ -1207,7 +1211,7 @@ static void test_limits_and_boundaries(void)
 
     /* Content-Length body limit boundary, boundary+1, and default. */
     {
-        oh_options options = { 0, 0, 0, 0, 0 };
+        struct oh_options options = { 0, 0, 0, 0, 0 };
         options.max_body_bytes = 5;
         static const char body5[] =
             "POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\nabcde";
@@ -1225,9 +1229,9 @@ static void test_limits_and_boundaries(void)
     {
         static const char default_exact[] =
             "POST / HTTP/1.1\r\nContent-Length: 67108864\r\n\r\n";
-        capture cap;
+        struct capture cap;
         capture_init(&cap);
-        oh_parser *parser = create_with_capture(NULL, &cap);
+        struct oh_parser *parser = create_with_capture(NULL, &cap);
         REQUIRE(oh_parser_feed(parser, default_exact,
                                sizeof(default_exact) - 1) == OH_OK);
         REQUIRE(oh_parser_finish(parser) == OH_INCOMPLETE);
@@ -1241,12 +1245,12 @@ static void test_limits_and_boundaries(void)
                          sizeof(default_over) - 1, OH_LIMIT_EXCEEDED, 33);
     }
     {
-        oh_options options = { 0, 0, 0, 0, UINT64_MAX };
+        struct oh_options options = { 0, 0, 0, 0, UINT64_MAX };
         static const char unlimited[] =
             "POST / HTTP/1.1\r\nContent-Length: 18446744073709551615\r\n\r\n";
-        capture cap;
+        struct capture cap;
         capture_init(&cap);
-        oh_parser *parser = create_with_capture(&options, &cap);
+        struct oh_parser *parser = create_with_capture(&options, &cap);
         REQUIRE(oh_parser_feed(parser, unlimited, sizeof(unlimited) - 1) ==
                 OH_OK);
         REQUIRE(oh_parser_finish(parser) == OH_INCOMPLETE);
@@ -1261,7 +1265,7 @@ static void test_limits_and_boundaries(void)
 
     /* Chunked body limit: exact, boundary+1, multi-chunk and trailer count. */
     {
-        oh_options options = { 0, 0, 0, 0, 0 };
+        struct oh_options options = { 0, 0, 0, 0, 0 };
         options.max_body_bytes = 5;
         static const char exact_chunk[] =
             "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
@@ -1282,13 +1286,13 @@ static void test_limits_and_boundaries(void)
         static const char multi_over[] =
             "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
             "3\r\nabc\r\n3\r\n";
-        capture cap;
+        struct capture cap;
         capture_init(&cap);
-        oh_parser *parser = create_with_capture(&options, &cap);
-        oh_status status =
+        struct oh_parser *parser = create_with_capture(&options, &cap);
+        enum oh_status status =
             oh_parser_feed(parser, multi_over, sizeof(multi_over) - 1);
         REQUIRE(status == OH_LIMIT_EXCEEDED);
-        oh_error error;
+        struct oh_error error;
         REQUIRE(oh_parser_error(parser, &error) == OH_OK);
         REQUIRE(error.code == OH_LIMIT_EXCEEDED);
         REQUIRE(error.offset == 55);
@@ -1303,7 +1307,7 @@ static void test_limits_and_boundaries(void)
         static const char unlimited_chunk[] =
             "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
             "FFFFFFFFFFFFFFFF\r\n";
-        oh_options unlimited = { 0, 0, 0, 0, UINT64_MAX };
+        struct oh_options unlimited = { 0, 0, 0, 0, UINT64_MAX };
         capture_init(&cap);
         parser = create_with_capture(&unlimited, &cap);
         REQUIRE(oh_parser_feed(parser, unlimited_chunk,
@@ -1315,7 +1319,7 @@ static void test_limits_and_boundaries(void)
 
     /* All-zero options select defaults; NULL options behave identically. */
     {
-        oh_options zero = { 0, 0, 0, 0, 0 };
+        struct oh_options zero = { 0, 0, 0, 0, 0 };
         enum { TARGET_LEN = 8192 - 13 };
         char *line = xmalloc((size_t)TARGET_LEN + 32);
         put_bytes(line, "GET ", 4);
@@ -1327,25 +1331,27 @@ static void test_limits_and_boundaries(void)
     }
 }
 
-typedef struct {
+struct sweep_sample {
     const char *name;
     const char *data;
     size_t len;
     int has_options;
-    oh_options options;
-    oh_status expected_feed;
-    oh_status expected_finish;
-} sweep_sample;
+    struct oh_options options;
+    enum oh_status expected_feed;
+    enum oh_status expected_finish;
+};
 
-static void run_sweep_sample(const sweep_sample *sample)
+static void run_sweep_sample(const struct sweep_sample *sample)
 {
-    const oh_options *options = sample->has_options ? &sample->options : NULL;
-    capture baseline;
+    const struct oh_options *options =
+        sample->has_options ? &sample->options : NULL;
+    struct capture baseline;
     capture_init(&baseline);
-    oh_parser *parser = create_with_capture(options, &baseline);
-    oh_status feed_status = oh_parser_feed(parser, sample->data, sample->len);
-    oh_status finish_status = oh_parser_finish(parser);
-    oh_error error;
+    struct oh_parser *parser = create_with_capture(options, &baseline);
+    enum oh_status feed_status =
+        oh_parser_feed(parser, sample->data, sample->len);
+    enum oh_status finish_status = oh_parser_finish(parser);
+    struct oh_error error;
     REQUIRE(oh_parser_error(parser, &error) == OH_OK);
     uint64_t consumed = oh_parser_bytes_consumed(parser);
 
@@ -1375,7 +1381,7 @@ static void run_sweep_sample(const sweep_sample *sample)
 
     /* One byte at a time. */
     {
-        capture split_cap;
+        struct capture split_cap;
         capture_init(&split_cap);
         parser = create_with_capture(options, &split_cap);
         feed_status = OH_OK;
@@ -1405,7 +1411,7 @@ static void run_sweep_sample(const sweep_sample *sample)
 
     /* Every single split point in two chunks. */
     for (size_t split = 0; split <= sample->len; split++) {
-        capture split_cap;
+        struct capture split_cap;
         capture_init(&split_cap);
         parser = create_with_capture(options, &split_cap);
         const void *first = split == 0 ? NULL : sample->data;
@@ -1455,7 +1461,7 @@ static void test_split_boundary_sweep(void)
     {                                                   \
         n, d, sizeof(d) - 1, 0, { 0, 0, 0, 0, 0 }, f, g \
     }
-    static const sweep_sample samples[] = {
+    static const struct sweep_sample samples[] = {
         PLAIN("minimal", "GET / HTTP/1.1\r\n\r\n", OH_OK, OH_OK),
         PLAIN("headers",
               "POST /a HTTP/1.1\r\nHost: x\r\nX-OWS: \t v \t\r\nX-E:\r\n\r\n",
@@ -1625,15 +1631,16 @@ static void test_callbacks_and_abort(void)
     size_t pipelined_len = sizeof(pipelined) - 1;
 
     for (int abort_at = 1; abort_at <= 6; abort_at++) {
-        capture cap;
+        struct capture cap;
         capture_init(&cap);
         cap.abort_at = abort_at;
         cap.abort_status = (abort_at % 2 == 0) ? OH_SYNTAX_ERROR : OH_ABORTED;
-        oh_parser *parser = create_with_capture(NULL, &cap);
-        oh_status status = oh_parser_feed(parser, pipelined, pipelined_len);
+        struct oh_parser *parser = create_with_capture(NULL, &cap);
+        enum oh_status status =
+            oh_parser_feed(parser, pipelined, pipelined_len);
         REQUIRE(cap.aborted);
         REQUIRE(status == OH_ABORTED);
-        oh_error error;
+        struct oh_error error;
         REQUIRE(oh_parser_error(parser, &error) == OH_OK);
         REQUIRE(error.code == OH_ABORTED);
         uint64_t consumed = oh_parser_bytes_consumed(parser);
@@ -1667,9 +1674,9 @@ static void test_callbacks_and_abort(void)
     static const char chunked[] =
         "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
         "1\r\na\r\n0\r\nX-T: v\r\n\r\n";
-    capture full;
+    struct capture full;
     capture_init(&full);
-    oh_parser *parser = create_with_capture(NULL, &full);
+    struct oh_parser *parser = create_with_capture(NULL, &full);
     REQUIRE(oh_parser_feed(parser, chunked, sizeof(chunked) - 1) == OH_OK);
     REQUIRE(oh_parser_finish(parser) == OH_OK);
     int total_calls = full.calls;
@@ -1686,14 +1693,15 @@ static void test_callbacks_and_abort(void)
     capture_destroy(&full);
 
     for (int abort_at = 1; abort_at <= total_calls; abort_at++) {
-        capture cap;
+        struct capture cap;
         capture_init(&cap);
         cap.abort_at = abort_at;
         parser = create_with_capture(NULL, &cap);
-        oh_status status = oh_parser_feed(parser, chunked, sizeof(chunked) - 1);
+        enum oh_status status =
+            oh_parser_feed(parser, chunked, sizeof(chunked) - 1);
         REQUIRE(cap.aborted);
         REQUIRE(status == OH_ABORTED);
-        oh_error error;
+        struct oh_error error;
         REQUIRE(oh_parser_error(parser, &error) == OH_OK);
         REQUIRE(error.code == OH_ABORTED);
         REQUIRE(error.offset == oh_parser_bytes_consumed(parser));
@@ -1705,12 +1713,12 @@ static void test_callbacks_and_abort(void)
     }
 
     /* Abort stops before later pipelined bytes are consumed. */
-    capture cap;
+    struct capture cap;
     capture_init(&cap);
     cap.abort_at = 2;
     parser = create_with_capture(NULL, &cap);
     REQUIRE(oh_parser_feed(parser, pipelined, pipelined_len) == OH_ABORTED);
-    oh_error error;
+    struct oh_error error;
     REQUIRE(oh_parser_error(parser, &error) == OH_OK);
     /* The header callback runs after "Host: a\r\n" (9 bytes) is consumed, and
      * the request line ("POST /x HTTP/1.1\r\n", 18 bytes) came before it. */
@@ -1736,16 +1744,16 @@ static void test_finish_and_partial(void)
         "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n";
     enum { CHUNK_BASE = 47 };
 
-    capture cap;
+    struct capture cap;
     capture_init(&cap);
-    oh_parser *parser = create_with_capture(NULL, &cap);
+    struct oh_parser *parser = create_with_capture(NULL, &cap);
     REQUIRE(oh_parser_finish(parser) == OH_OK);
     REQUIRE(oh_parser_finish(parser) == OH_OK);
     REQUIRE(oh_parser_bytes_consumed(parser) == 0);
 
     REQUIRE(oh_parser_feed(parser, "GET / HTTP/1.1\r", 15) == OH_OK);
     REQUIRE(oh_parser_finish(parser) == OH_INCOMPLETE);
-    oh_error error;
+    struct oh_error error;
     REQUIRE(oh_parser_error(parser, &error) == OH_OK);
     /* All 15 bytes are accepted incrementally, including the pending CR. */
     REQUIRE(error.code == OH_OK && error.offset == 15);
@@ -1824,13 +1832,13 @@ static void test_finish_and_partial(void)
 
 static void test_null_arguments_and_lifecycle(void)
 {
-    capture cap;
+    struct capture cap;
     capture_init(&cap);
-    oh_callbacks callbacks = capture_callbacks();
-    oh_options options = { 0, 0, 0, 0, 0 };
+    struct oh_callbacks callbacks = capture_callbacks();
+    struct oh_options options = { 0, 0, 0, 0, 0 };
     options.max_request_line = 40;
-    oh_parser *parser = NULL;
-    oh_error error;
+    struct oh_parser *parser = NULL;
+    struct oh_error error;
 
     REQUIRE(oh_parser_create(NULL, &callbacks, &cap, NULL, &error) ==
             OH_INVALID_ARGUMENT);
@@ -1839,7 +1847,7 @@ static void test_null_arguments_and_lifecycle(void)
             OH_INVALID_ARGUMENT);
     REQUIRE(parser == NULL);
     REQUIRE(error.code == OH_INVALID_ARGUMENT && error.offset == 0);
-    oh_callbacks missing = callbacks;
+    struct oh_callbacks missing = callbacks;
     missing.on_request = NULL;
     REQUIRE(oh_parser_create(NULL, &missing, &cap, &parser, &error) ==
             OH_INVALID_ARGUMENT);
@@ -1912,7 +1920,7 @@ static void test_null_arguments_and_lifecycle(void)
     capture_clear(&cap);
 
     options.max_request_line = 1;
-    oh_callbacks bad_callbacks = callbacks;
+    struct oh_callbacks bad_callbacks = callbacks;
     bad_callbacks.on_request = NULL;
     REQUIRE(oh_parser_create(&options, &bad_callbacks, &cap, &parser, &error) ==
             OH_INVALID_ARGUMENT);
@@ -1922,7 +1930,7 @@ static void test_null_arguments_and_lifecycle(void)
     oh_parser_destroy(parser);
     capture_clear(&cap);
 
-    oh_callbacks good = capture_callbacks();
+    struct oh_callbacks good = capture_callbacks();
     options.max_request_line = 40;
     REQUIRE(oh_parser_create(&options, &good, &cap, &parser, &error) == OH_OK);
     REQUIRE(parser != NULL);
@@ -1934,11 +1942,11 @@ static void test_null_arguments_and_lifecycle(void)
     capture_destroy(&cap);
 
     /* Context argument takes precedence; callbacks.context is the fallback. */
-    capture cap_a;
-    capture cap_b;
+    struct capture cap_a;
+    struct capture cap_b;
     capture_init(&cap_a);
     capture_init(&cap_b);
-    oh_callbacks ctx_cb = capture_callbacks();
+    struct oh_callbacks ctx_cb = capture_callbacks();
     ctx_cb.context = &cap_b;
     REQUIRE(oh_parser_create(NULL, &ctx_cb, &cap_a, &parser, &error) == OH_OK);
     REQUIRE(oh_parser_feed(parser, minimal, sizeof(minimal) - 1) == OH_OK);
@@ -1960,11 +1968,11 @@ static void test_null_arguments_and_lifecycle(void)
 
 static void test_allocation_failures(void)
 {
-    capture cap;
+    struct capture cap;
     capture_init(&cap);
-    oh_callbacks callbacks = capture_callbacks();
-    oh_parser *parser = (oh_parser *)&cap;
-    oh_error error;
+    struct oh_callbacks callbacks = capture_callbacks();
+    struct oh_parser *parser = (struct oh_parser *)&cap;
+    struct oh_error error;
     error.code = OH_OK;
     error.offset = 99;
 
@@ -2014,7 +2022,7 @@ static void test_allocation_failures(void)
     oh_test_allow_all_allocations();
 }
 
-typedef struct {
+struct probe {
     int headers;
     int messages;
     int name_ok;
@@ -2022,20 +2030,20 @@ typedef struct {
     uint64_t content_length;
     int chunked;
     size_t body;
-} probe;
+};
 
-static oh_status probe_body(void *context, const char *data, size_t len)
+static enum oh_status probe_body(void *context, const char *data, size_t len)
 {
-    probe *p = context;
+    struct probe *p = context;
     (void)data;
     p->body += len;
     return OH_OK;
 }
 
-static oh_status probe_request(void *context, const char *method,
-                               size_t method_len, const char *target,
-                               size_t target_len, const char *version,
-                               size_t version_len)
+static enum oh_status probe_request(void *context, const char *method,
+                                    size_t method_len, const char *target,
+                                    size_t target_len, const char *version,
+                                    size_t version_len)
 {
     (void)context;
     (void)method;
@@ -2047,10 +2055,11 @@ static oh_status probe_request(void *context, const char *method,
     return OH_OK;
 }
 
-static oh_status probe_header(void *context, const char *name, size_t name_len,
-                              const char *value, size_t value_len)
+static enum oh_status probe_header(void *context, const char *name,
+                                   size_t name_len, const char *value,
+                                   size_t value_len)
 {
-    probe *p = context;
+    struct probe *p = context;
     p->headers++;
     if (name_len == 14 && name != NULL &&
         memcmp(name, "Content-Lengtx", 14) == 0) {
@@ -2062,18 +2071,18 @@ static oh_status probe_header(void *context, const char *name, size_t name_len,
     return OH_OK;
 }
 
-static oh_status probe_headers_complete(void *context, uint64_t content_length,
-                                        int chunked)
+static enum oh_status
+probe_headers_complete(void *context, uint64_t content_length, int chunked)
 {
-    probe *p = context;
+    struct probe *p = context;
     p->content_length = content_length;
     p->chunked = chunked;
     return OH_OK;
 }
 
-static oh_status probe_message_complete(void *context)
+static enum oh_status probe_message_complete(void *context)
 {
-    probe *p = context;
+    struct probe *p = context;
     p->messages++;
     return OH_OK;
 }
@@ -2087,16 +2096,16 @@ static void test_reachable_error_paths(void)
      */
     static const char near_miss[] =
         "GET / HTTP/1.1\r\nContent-Lengtx: 5\r\n\r\n";
-    probe p;
+    struct probe p;
     memset(&p, 0, sizeof(p));
-    oh_callbacks callbacks;
+    struct oh_callbacks callbacks;
     memset(&callbacks, 0, sizeof(callbacks));
     callbacks.on_request = probe_request;
     callbacks.on_header = probe_header;
     callbacks.on_headers_complete = probe_headers_complete;
     callbacks.on_message_complete = probe_message_complete;
     callbacks.context = &p;
-    oh_parser *parser = NULL;
+    struct oh_parser *parser = NULL;
     REQUIRE(oh_parser_create(NULL, &callbacks, NULL, &parser, NULL) == OH_OK);
     REQUIRE(oh_parser_feed(parser, near_miss, sizeof(near_miss) - 1) == OH_OK);
     REQUIRE(oh_parser_finish(parser) == OH_OK);
@@ -2122,7 +2131,7 @@ static void test_reachable_error_paths(void)
     static const char lower_hex[] =
         "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
         "a\r\n0123456789\r\n0\r\n\r\n";
-    probe q;
+    struct probe q;
     memset(&q, 0, sizeof(q));
     callbacks.context = &q;
     callbacks.on_body = probe_body;
@@ -2138,16 +2147,16 @@ static void test_reachable_error_paths(void)
      * (18). The message completes with no body, and the callback aborts there.
      */
     static const char no_body[] = "GET / HTTP/1.1\r\n\r\n";
-    capture cap;
+    struct capture cap;
     capture_init(&cap);
     cap.abort_at =
         3; /* request (1), headers complete (2), message complete (3) */
-    oh_parser *aborting = create_with_capture(NULL, &cap);
+    struct oh_parser *aborting = create_with_capture(NULL, &cap);
     REQUIRE(oh_parser_feed(aborting, no_body, sizeof(no_body) - 1) ==
             OH_ABORTED);
     REQUIRE(cap.aborted);
     REQUIRE(cap.calls == 3);
-    oh_error error;
+    struct oh_error error;
     REQUIRE(oh_parser_error(aborting, &error) == OH_OK);
     REQUIRE(error.code == OH_ABORTED && error.offset == 18);
     REQUIRE(oh_parser_bytes_consumed(aborting) == 18);
@@ -2172,16 +2181,16 @@ static void test_empty_chunk_line_after_chunk(void)
                      OH_SYNTAX_ERROR, offset);
 
     for (size_t split = 0; split <= len; split++) {
-        capture cap;
+        struct capture cap;
         capture_init(&cap);
-        oh_parser *parser = create_with_capture(NULL, &cap);
-        oh_status status = oh_parser_feed(parser, data, split);
+        struct oh_parser *parser = create_with_capture(NULL, &cap);
+        enum oh_status status = oh_parser_feed(parser, data, split);
         if (status == OH_OK) {
             status = oh_parser_feed(parser, data + split, len - split);
         }
         REQUIRE(status == OH_SYNTAX_ERROR);
         REQUIRE(oh_parser_finish(parser) == OH_SYNTAX_ERROR);
-        oh_error error;
+        struct oh_error error;
         REQUIRE(oh_parser_error(parser, &error) == OH_OK);
         REQUIRE(error.code == OH_SYNTAX_ERROR && error.offset == offset);
         REQUIRE(oh_parser_bytes_consumed(parser) == offset);
@@ -2189,15 +2198,15 @@ static void test_empty_chunk_line_after_chunk(void)
         capture_destroy(&cap);
     }
 
-    capture cap;
+    struct capture cap;
     capture_init(&cap);
-    oh_parser *parser = create_with_capture(NULL, &cap);
-    oh_status status = OH_OK;
+    struct oh_parser *parser = create_with_capture(NULL, &cap);
+    enum oh_status status = OH_OK;
     for (size_t i = 0; i < len && status == OH_OK; i++) {
         status = oh_parser_feed(parser, data + i, 1);
     }
     REQUIRE(status == OH_SYNTAX_ERROR);
-    oh_error error;
+    struct oh_error error;
     REQUIRE(oh_parser_error(parser, &error) == OH_OK);
     REQUIRE(error.code == OH_SYNTAX_ERROR && error.offset == offset);
     oh_parser_destroy(parser);
@@ -2213,16 +2222,16 @@ static void test_empty_chunk_line_after_chunk(void)
  */
 static void test_trailer_count_limit(void)
 {
-    oh_options opts;
+    struct oh_options opts;
     memset(&opts, 0, sizeof(opts));
     opts.max_header_count = 3;
 
     static const char exact[] =
         "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
         "0\r\nX: 1\r\nY: 2\r\n\r\n";
-    capture cap;
+    struct capture cap;
     capture_init(&cap);
-    oh_parser *parser = create_with_capture(&opts, &cap);
+    struct oh_parser *parser = create_with_capture(&opts, &cap);
     REQUIRE(oh_parser_feed(parser, exact, sizeof(exact) - 1) == OH_OK);
     REQUIRE(oh_parser_finish(parser) == OH_OK);
     REQUIRE(oh_parser_bytes_consumed(parser) == sizeof(exact) - 1);
@@ -2255,9 +2264,9 @@ static void test_chunk_size_line_limit(void)
     put_bytes(buf + head_len + 8191, "1\r\nA\r\n0\r\n\r\n",
               sizeof("1\r\nA\r\n0\r\n\r\n") - 1);
     size_t len = head_len + 8191 + (sizeof("1\r\nA\r\n0\r\n\r\n") - 1);
-    capture cap;
+    struct capture cap;
     capture_init(&cap);
-    oh_parser *parser = create_with_capture(NULL, &cap);
+    struct oh_parser *parser = create_with_capture(NULL, &cap);
     REQUIRE(oh_parser_feed(parser, buf, len) == OH_OK);
     REQUIRE(oh_parser_finish(parser) == OH_OK);
     REQUIRE(oh_parser_bytes_consumed(parser) == len);
@@ -2278,7 +2287,7 @@ static void test_chunk_size_line_limit(void)
      * it is accepted. Each chunk-size line has 20 digits, so 40 digits are read
      * in total and the count must restart for the second chunk.
      */
-    oh_options small;
+    struct oh_options small;
     memset(&small, 0, sizeof(small));
     small.max_header_line = 26;
     memcpy(buf, head, head_len);
@@ -2327,12 +2336,12 @@ struct smuggling_vector {
     const char *name;
     const char *data;
     size_t len;
-    oh_status status;
+    enum oh_status status;
     uint64_t offset;
     size_t body_bytes;
 };
 
-static int captured_message_complete(const capture *cap)
+static int captured_message_complete(const struct capture *cap)
 {
     for (size_t i = 0; i < cap->count; i++) {
         if (cap->events[i].kind == EV_MESSAGE_COMPLETE) {
@@ -2344,10 +2353,11 @@ static int captured_message_complete(const capture *cap)
 
 static void check_vector_result(const char *phase,
                                 const struct smuggling_vector *v,
-                                oh_parser *parser, const capture *cap,
-                                oh_status status)
+                                struct oh_parser *parser,
+                                const struct capture *cap,
+                                enum oh_status status)
 {
-    oh_error error;
+    struct oh_error error;
     error.code = OH_OK;
     error.offset = 0;
     REQUIRE(oh_parser_error(parser, &error) == OH_OK);
@@ -2428,9 +2438,9 @@ static void test_framing_vectors(void)
 
     for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
         const struct smuggling_vector *v = &table[i];
-        capture cap;
-        oh_parser *parser;
-        oh_status status;
+        struct capture cap;
+        struct oh_parser *parser;
+        enum oh_status status;
 
         capture_init(&cap);
         parser = create_with_capture(NULL, &cap);

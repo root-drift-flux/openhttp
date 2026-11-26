@@ -19,23 +19,23 @@ static void put_bytes(void *dst, const char *src, size_t n)
 #define OPENHTTP_STRINGIFY_IMPL(value) #value
 #define OPENHTTP_STRINGIFY(value) OPENHTTP_STRINGIFY_IMPL(value)
 
-typedef struct {
+struct bench_result {
     double seconds;
     unsigned long long requests;
     unsigned long long bytes;
     unsigned long long checksum;
-} bench_result;
+};
 
-typedef struct {
+struct benchmark {
     const char *name;
-    bench_result (*run)(void);
-} benchmark;
+    struct bench_result (*run)(void);
+};
 
 /* Counts callback work so the parser cannot be optimized away. */
-typedef struct {
+struct counters {
     unsigned long long callbacks;
     unsigned long long body_bytes;
-} counters;
+};
 
 static void fail(const char *message)
 {
@@ -43,7 +43,7 @@ static void fail(const char *message)
     exit(1);
 }
 
-static void check_status(oh_status status)
+static void check_status(enum oh_status status)
 {
     if (status != OH_OK) {
         fail("parser returned an error");
@@ -68,11 +68,12 @@ static double now_seconds(void)
     return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
 }
 
-static oh_status b_request(void *context, const char *method, size_t method_len,
-                           const char *target, size_t target_len,
-                           const char *version, size_t version_len)
+static enum oh_status b_request(void *context, const char *method,
+                                size_t method_len, const char *target,
+                                size_t target_len, const char *version,
+                                size_t version_len)
 {
-    counters *c = context;
+    struct counters *c = context;
     (void)method;
     (void)method_len;
     (void)target;
@@ -83,10 +84,10 @@ static oh_status b_request(void *context, const char *method, size_t method_len,
     return OH_OK;
 }
 
-static oh_status b_header(void *context, const char *name, size_t name_len,
-                          const char *value, size_t value_len)
+static enum oh_status b_header(void *context, const char *name, size_t name_len,
+                               const char *value, size_t value_len)
 {
-    counters *c = context;
+    struct counters *c = context;
     (void)name;
     (void)name_len;
     (void)value;
@@ -95,35 +96,36 @@ static oh_status b_header(void *context, const char *name, size_t name_len,
     return OH_OK;
 }
 
-static oh_status b_headers_complete(void *context, uint64_t content_length,
-                                    int chunked)
+static enum oh_status b_headers_complete(void *context, uint64_t content_length,
+                                         int chunked)
 {
-    counters *c = context;
+    struct counters *c = context;
     (void)content_length;
     (void)chunked;
     c->callbacks++;
     return OH_OK;
 }
 
-static oh_status b_body(void *context, const char *data, size_t len)
+static enum oh_status b_body(void *context, const char *data, size_t len)
 {
-    counters *c = context;
+    struct counters *c = context;
     (void)data;
     c->body_bytes += len;
     return OH_OK;
 }
 
-static oh_status b_message_complete(void *context)
+static enum oh_status b_message_complete(void *context)
 {
-    counters *c = context;
+    struct counters *c = context;
     c->callbacks++;
     return OH_OK;
 }
 
-static oh_status b_trailer(void *context, const char *name, size_t name_len,
-                           const char *value, size_t value_len)
+static enum oh_status b_trailer(void *context, const char *name,
+                                size_t name_len, const char *value,
+                                size_t value_len)
 {
-    counters *c = context;
+    struct counters *c = context;
     (void)name;
     (void)name_len;
     (void)value;
@@ -134,17 +136,18 @@ static oh_status b_trailer(void *context, const char *name, size_t name_len,
 
 /* Runs one input repeatedly through a single parser, resetting between
  * messages. Each message in the input is parsed in one feed call. */
-static bench_result run_repeated(const unsigned char *input, size_t input_len,
-                                 unsigned long long messages_per_input,
-                                 unsigned long long inputs,
-                                 const oh_options *options)
+static struct bench_result run_repeated(const unsigned char *input,
+                                        size_t input_len,
+                                        unsigned long long messages_per_input,
+                                        unsigned long long inputs,
+                                        const struct oh_options *options)
 {
-    counters c = { 0, 0 };
-    oh_callbacks callbacks = {
+    struct counters c = { 0, 0 };
+    struct oh_callbacks callbacks = {
         b_request, b_header, b_headers_complete, b_body, b_message_complete,
         b_trailer, NULL
     };
-    oh_parser *parser = NULL;
+    struct oh_parser *parser = NULL;
     check_status(oh_parser_create(options, &callbacks, &c, &parser, NULL));
 
     double start = now_seconds();
@@ -160,7 +163,7 @@ static bench_result run_repeated(const unsigned char *input, size_t input_len,
     if (c.callbacks < messages_per_input * inputs) {
         fail("callbacks missing");
     }
-    bench_result result;
+    struct bench_result result;
     result.seconds = elapsed;
     result.requests = messages_per_input * inputs;
     result.bytes = (unsigned long long)input_len * inputs;
@@ -168,7 +171,7 @@ static bench_result run_repeated(const unsigned char *input, size_t input_len,
     return result;
 }
 
-static bench_result bench_minimal_get(void)
+static struct bench_result bench_minimal_get(void)
 {
     static const unsigned char input[] = "GET / HTTP/1.1\r\n\r\n";
     return run_repeated(input, sizeof(input) - 1, 1, 200000, NULL);
@@ -205,16 +208,16 @@ static size_t build_typical(unsigned char *out, size_t cap)
     return len + 2;
 }
 
-static bench_result bench_typical_16_headers(void)
+static struct bench_result bench_typical_16_headers(void)
 {
     unsigned char *input = xmalloc(1024);
     size_t input_len = build_typical(input, 1024);
-    bench_result result = run_repeated(input, input_len, 1, 50000, NULL);
+    struct bench_result result = run_repeated(input, input_len, 1, 50000, NULL);
     free(input);
     return result;
 }
 
-static bench_result bench_large_headers(void)
+static struct bench_result bench_large_headers(void)
 {
     /* Eight 8000-byte header lines give 64000 bytes of header data, just under
      * the default 65536-byte total limit. */
@@ -232,12 +235,12 @@ static bench_result bench_large_headers(void)
     }
     put_bytes(input + len, "\r\n", 2);
     len += 2;
-    bench_result result = run_repeated(input, len, 1, 2000, NULL);
+    struct bench_result result = run_repeated(input, len, 1, 2000, NULL);
     free(input);
     return result;
 }
 
-static bench_result bench_fixed_body(void)
+static struct bench_result bench_fixed_body(void)
 {
     enum { BODY = 65536 };
     size_t cap = 128 + BODY;
@@ -247,12 +250,13 @@ static bench_result bench_fixed_body(void)
                                    "Content-Length: %d\r\n\r\n",
                                    BODY);
     memset(input + head, 'b', BODY);
-    bench_result result = run_repeated(input, head + BODY, 1, 2000, NULL);
+    struct bench_result result =
+        run_repeated(input, head + BODY, 1, 2000, NULL);
     free(input);
     return result;
 }
 
-static bench_result bench_chunked_body(void)
+static struct bench_result bench_chunked_body(void)
 {
     enum { BODY = 65536, CHUNK = 1024 };
     size_t cap = 128 + BODY + (BODY / CHUNK) * 8 + 16;
@@ -270,7 +274,7 @@ static bench_result bench_chunked_body(void)
     }
     put_bytes(input + len, "0\r\n\r\n", 5);
     len += 5;
-    bench_result result = run_repeated(input, len, 1, 2000, NULL);
+    struct bench_result result = run_repeated(input, len, 1, 2000, NULL);
     free(input);
     return result;
 }
@@ -325,7 +329,7 @@ int main(int argc, char **argv)
         runs = (int)value;
     }
 
-    static const benchmark benchmarks[] = {
+    static const struct benchmark benchmarks[] = {
         { "minimal_get", bench_minimal_get },
         { "typical_16_headers", bench_typical_16_headers },
         { "large_headers", bench_large_headers },
@@ -341,7 +345,7 @@ int main(int argc, char **argv)
 
     for (size_t b = 0; b < sizeof(benchmarks) / sizeof(benchmarks[0]); b++) {
         double seconds[MAX_RUNS];
-        bench_result last = { 0.0, 0, 0, 0 };
+        struct bench_result last = { 0.0, 0, 0, 0 };
         for (int run = 0; run < runs; run++) {
             last = benchmarks[b].run();
             seconds[run] = last.seconds;

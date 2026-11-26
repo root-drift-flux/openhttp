@@ -41,10 +41,10 @@ details.
 
 #include "openhttp.h"
 
-static oh_status on_request(void *context, const char *method,
-                            size_t method_len, const char *target,
-                            size_t target_len, const char *version,
-                            size_t version_len)
+static enum oh_status on_request(void *context, const char *method,
+                                 size_t method_len, const char *target,
+                                 size_t target_len, const char *version,
+                                 size_t version_len)
 {
     (void)context;
     (void)version;
@@ -53,8 +53,8 @@ static oh_status on_request(void *context, const char *method,
     return OH_OK;
 }
 
-static oh_status on_headers_complete(void *context, uint64_t content_length,
-                                     int chunked)
+static enum oh_status on_headers_complete(void *context,
+                                          uint64_t content_length, int chunked)
 {
     (void)context;
     printf("content-length=%llu chunked=%d\n",
@@ -62,14 +62,14 @@ static oh_status on_headers_complete(void *context, uint64_t content_length,
     return OH_OK;
 }
 
-static oh_status on_body(void *context, const char *data, size_t len)
+static enum oh_status on_body(void *context, const char *data, size_t len)
 {
     (void)context;
     fwrite(data, 1, len, stdout);
     return OH_OK;
 }
 
-static oh_status on_message_complete(void *context)
+static enum oh_status on_message_complete(void *context)
 {
     (void)context;
     puts("message complete");
@@ -80,19 +80,19 @@ int main(void)
 {
     static const char request[] =
         "POST /submit HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello";
-    oh_callbacks callbacks;
+    struct oh_callbacks callbacks;
     memset(&callbacks, 0, sizeof(callbacks));
     callbacks.on_request = on_request;
     callbacks.on_headers_complete = on_headers_complete;
     callbacks.on_body = on_body;
     callbacks.on_message_complete = on_message_complete;
 
-    oh_parser *parser = NULL;
-    oh_error error;
+    struct oh_parser *parser = NULL;
+    struct oh_error error;
     if (oh_parser_create(NULL, &callbacks, NULL, &parser, &error) != OH_OK) {
         return 1;
     }
-    oh_status status = oh_parser_feed(parser, request, sizeof(request) - 1);
+    enum oh_status status = oh_parser_feed(parser, request, sizeof(request) - 1);
     if (status == OH_OK) {
         status = oh_parser_finish(parser);
     }
@@ -112,8 +112,8 @@ NUL-terminated, so use the lengths you are given. Returning anything other than
 
 ## Options and limits
 
-Pass `NULL` for the defaults, or fill an `oh_options` and set any field to 0 to
-keep its default.
+Pass `NULL` for the defaults, or fill a `struct oh_options` and set any field to
+0 to keep its default.
 
 | Field | Default | Meaning |
 | --- | --- | --- |

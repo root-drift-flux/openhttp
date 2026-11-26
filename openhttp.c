@@ -65,7 +65,7 @@ static void *oh_test_malloc(size_t size)
 #define OH_FREE(ptr) free(ptr)
 #endif
 
-typedef enum {
+enum oh_state {
     OH_STATE_COMPLETE = 0,
     OH_STATE_REQUEST_LINE,
     OH_STATE_HEADERS,
@@ -75,22 +75,18 @@ typedef enum {
     OH_STATE_CHUNK_DATA_CRLF,
     OH_STATE_TRAILERS,
     OH_STATE_FAILED
-} oh_state;
+};
 
-typedef enum {
-    OH_REQ_METHOD = 0,
-    OH_REQ_TARGET,
-    OH_REQ_VERSION
-} oh_request_part;
+enum oh_request_part { OH_REQ_METHOD = 0, OH_REQ_TARGET, OH_REQ_VERSION };
 
 struct oh_parser {
-    oh_options options;
-    oh_callbacks callbacks;
+    struct oh_options options;
+    struct oh_callbacks callbacks;
     void *context;
     char *line;
     size_t line_capacity;
-    oh_state state;
-    oh_error error;
+    enum oh_state state;
+    struct oh_error error;
     uint64_t bytes_consumed;
 
     uint64_t line_start;
@@ -98,7 +94,7 @@ struct oh_parser {
     int line_cr;
     uint64_t cr_offset; /* Offset of the pending CR while line_cr is set. */
 
-    oh_request_part request_part;
+    enum oh_request_part request_part;
     uint32_t method_len;
     uint32_t target_len;
     uint32_t version_pos;
@@ -189,7 +185,8 @@ static int ascii_name_equal(const char *name, uint32_t name_len,
     return 1;
 }
 
-static oh_status fail(oh_parser *p, oh_status code, uint64_t offset)
+static enum oh_status fail(struct oh_parser *p, enum oh_status code,
+                           uint64_t offset)
 {
     p->state = OH_STATE_FAILED;
     p->error.code = code;
@@ -198,7 +195,7 @@ static oh_status fail(oh_parser *p, oh_status code, uint64_t offset)
     return code;
 }
 
-static void reset_message(oh_parser *p)
+static void reset_message(struct oh_parser *p)
 {
     p->line_len = 0;
     p->line_cr = 0;
@@ -221,7 +218,7 @@ static void reset_message(oh_parser *p)
     p->chunk_has_digit = 0;
 }
 
-static oh_status process_request_byte(oh_parser *p, unsigned char c)
+static enum oh_status process_request_byte(struct oh_parser *p, unsigned char c)
 {
     uint64_t offset = p->bytes_consumed;
 
@@ -275,7 +272,7 @@ static oh_status process_request_byte(oh_parser *p, unsigned char c)
     return OH_OK;
 }
 
-static oh_status process_header_byte(oh_parser *p, unsigned char c)
+static enum oh_status process_header_byte(struct oh_parser *p, unsigned char c)
 {
     uint64_t offset = p->bytes_consumed;
 
@@ -314,7 +311,8 @@ static oh_status process_header_byte(oh_parser *p, unsigned char c)
  * The chunk-size line uses line_len as its byte count, which is zero at the
  * start of every chunk-size line. CR and LF are not counted, like header lines.
  */
-static oh_status process_chunk_size_byte(oh_parser *p, unsigned char c)
+static enum oh_status process_chunk_size_byte(struct oh_parser *p,
+                                              unsigned char c)
 {
     int digit = hex_value(c);
 
@@ -333,7 +331,7 @@ static oh_status process_chunk_size_byte(oh_parser *p, unsigned char c)
     return OH_OK;
 }
 
-static void header_value_bounds(const oh_parser *p, uint32_t *out_start,
+static void header_value_bounds(const struct oh_parser *p, uint32_t *out_start,
                                 uint32_t *out_end)
 {
     uint32_t start = p->header_name_len + 1;
@@ -349,7 +347,7 @@ static void header_value_bounds(const oh_parser *p, uint32_t *out_start,
     *out_end = end;
 }
 
-static oh_status finish_header_line(oh_parser *p, int trailer)
+static enum oh_status finish_header_line(struct oh_parser *p, int trailer)
 {
     uint32_t value_start;
     uint32_t value_end;
@@ -449,14 +447,14 @@ static oh_status finish_header_line(oh_parser *p, int trailer)
  * Cannot fail: feed() rejects input whose length would push bytes_consumed past
  * UINT64_MAX before processing any byte, so this increment cannot overflow.
  */
-static void consume_crlf(oh_parser *p, size_t *index)
+static void consume_crlf(struct oh_parser *p, size_t *index)
 {
     p->bytes_consumed += 1;
     (*index)++;
     p->line_cr = 0;
 }
 
-const char *oh_status_string(oh_status status)
+const char *oh_status_string(enum oh_status status)
 {
     switch (status) {
     case OH_OK:
@@ -478,9 +476,10 @@ const char *oh_status_string(oh_status status)
     }
 }
 
-static void apply_option_defaults(const oh_options *input, oh_options *out)
+static void apply_option_defaults(const struct oh_options *input,
+                                  struct oh_options *out)
 {
-    oh_options options = { 0, 0, 0, 0, 0 };
+    struct oh_options options = { 0, 0, 0, 0, 0 };
 
     if (input != NULL) {
         options = *input;
@@ -503,9 +502,10 @@ static void apply_option_defaults(const oh_options *input, oh_options *out)
     *out = options;
 }
 
-oh_status oh_parser_create(const oh_options *options,
-                           const oh_callbacks *callbacks, void *context,
-                           oh_parser **out_parser, oh_error *out_error)
+enum oh_status oh_parser_create(const struct oh_options *options,
+                                const struct oh_callbacks *callbacks,
+                                void *context, struct oh_parser **out_parser,
+                                struct oh_error *out_error)
 {
     if (out_parser == NULL) {
         if (out_error != NULL) {
@@ -526,7 +526,7 @@ oh_status oh_parser_create(const oh_options *options,
         return OH_INVALID_ARGUMENT;
     }
 
-    oh_options resolved;
+    struct oh_options resolved;
     apply_option_defaults(options, &resolved);
 
     uint32_t line_limit = resolved.max_request_line > resolved.max_header_line
@@ -534,7 +534,7 @@ oh_status oh_parser_create(const oh_options *options,
                               : resolved.max_header_line;
     size_t line_capacity = (size_t)line_limit;
 
-    oh_parser *p = OH_MALLOC(sizeof(*p));
+    struct oh_parser *p = OH_MALLOC(sizeof(*p));
     if (p == NULL) {
         if (out_error != NULL) {
             out_error->code = OH_OUT_OF_MEMORY;
@@ -570,7 +570,7 @@ oh_status oh_parser_create(const oh_options *options,
     return OH_OK;
 }
 
-void oh_parser_destroy(oh_parser *parser)
+void oh_parser_destroy(struct oh_parser *parser)
 {
     if (parser == NULL) {
         return;
@@ -579,7 +579,8 @@ void oh_parser_destroy(oh_parser *parser)
     OH_FREE(parser);
 }
 
-oh_status oh_parser_feed(oh_parser *parser, const void *data, size_t size)
+enum oh_status oh_parser_feed(struct oh_parser *parser, const void *data,
+                              size_t size)
 {
     if (parser == NULL) {
         return OH_INVALID_ARGUMENT;
@@ -607,7 +608,7 @@ oh_status oh_parser_feed(oh_parser *parser, const void *data, size_t size)
             reset_message(parser);
             parser->state = OH_STATE_REQUEST_LINE;
         }
-        oh_state state = parser->state;
+        enum oh_state state = parser->state;
 
         if (state == OH_STATE_FIXED_BODY || state == OH_STATE_CHUNK_DATA) {
             size_t remaining = size - i;
@@ -654,7 +655,7 @@ oh_status oh_parser_feed(oh_parser *parser, const void *data, size_t size)
                 /* A bare CR is the offending byte. */
                 return fail(parser, OH_SYNTAX_ERROR, parser->cr_offset);
             }
-            oh_status status = OH_OK;
+            enum oh_status status = OH_OK;
             switch (state) {
             case OH_STATE_REQUEST_LINE: {
                 if (parser->request_part != OH_REQ_VERSION ||
@@ -808,7 +809,7 @@ oh_status oh_parser_feed(oh_parser *parser, const void *data, size_t size)
             return fail(parser, OH_SYNTAX_ERROR, parser->bytes_consumed);
         }
 
-        oh_status status = OH_OK;
+        enum oh_status status = OH_OK;
         switch (state) {
         case OH_STATE_REQUEST_LINE:
             status = process_request_byte(parser, c);
@@ -834,7 +835,7 @@ oh_status oh_parser_feed(oh_parser *parser, const void *data, size_t size)
     return OH_OK;
 }
 
-oh_status oh_parser_finish(oh_parser *parser)
+enum oh_status oh_parser_finish(struct oh_parser *parser)
 {
     if (parser == NULL) {
         return OH_INVALID_ARGUMENT;
@@ -848,7 +849,7 @@ oh_status oh_parser_finish(oh_parser *parser)
     return OH_INCOMPLETE;
 }
 
-void oh_parser_reset(oh_parser *parser)
+void oh_parser_reset(struct oh_parser *parser)
 {
     if (parser == NULL) {
         return;
@@ -860,7 +861,8 @@ void oh_parser_reset(oh_parser *parser)
     parser->bytes_consumed = 0;
 }
 
-oh_status oh_parser_error(const oh_parser *parser, oh_error *out_error)
+enum oh_status oh_parser_error(const struct oh_parser *parser,
+                               struct oh_error *out_error)
 {
     if (parser == NULL || out_error == NULL) {
         return OH_INVALID_ARGUMENT;
@@ -874,7 +876,7 @@ oh_status oh_parser_error(const oh_parser *parser, oh_error *out_error)
     return OH_OK;
 }
 
-uint64_t oh_parser_bytes_consumed(const oh_parser *parser)
+uint64_t oh_parser_bytes_consumed(const struct oh_parser *parser)
 {
     return parser == NULL ? 0 : parser->bytes_consumed;
 }
