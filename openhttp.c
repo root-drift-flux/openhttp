@@ -347,7 +347,9 @@ static void header_value_bounds(const struct oh_parser *p, uint32_t *out_start,
     *out_end = end;
 }
 
-static enum oh_status finish_header_line(struct oh_parser *p, int trailer)
+static enum oh_status finish_header_line(struct oh_parser *p, int trailer,
+                                         uint32_t *out_value_start,
+                                         uint32_t *out_value_end)
 {
     uint32_t value_start;
     uint32_t value_end;
@@ -357,6 +359,8 @@ static enum oh_status finish_header_line(struct oh_parser *p, int trailer)
     }
 
     header_value_bounds(p, &value_start, &value_end);
+    *out_value_start = value_start;
+    *out_value_end = value_end;
 
     if (trailer) {
         if (ascii_name_equal(p->line, p->header_name_len, "content-length",
@@ -705,13 +709,13 @@ enum oh_status oh_parser_feed(struct oh_parser *parser, const void *data,
                     parser->line_len = 0;
                     break;
                 }
-                status = finish_header_line(parser, 0);
+                uint32_t value_start;
+                uint32_t value_end;
+                status =
+                    finish_header_line(parser, 0, &value_start, &value_end);
                 if (status != OH_OK) {
                     return status;
                 }
-                uint32_t value_start;
-                uint32_t value_end;
-                header_value_bounds(parser, &value_start, &value_end);
                 consume_crlf(parser, &i);
                 parser->header_count++;
                 if (parser->callbacks.on_header != NULL &&
@@ -770,13 +774,13 @@ enum oh_status oh_parser_feed(struct oh_parser *parser, const void *data,
                     parser->line_len = 0;
                     break;
                 }
-                status = finish_header_line(parser, 1);
+                uint32_t value_start;
+                uint32_t value_end;
+                status =
+                    finish_header_line(parser, 1, &value_start, &value_end);
                 if (status != OH_OK) {
                     return status;
                 }
-                uint32_t value_start;
-                uint32_t value_end;
-                header_value_bounds(parser, &value_start, &value_end);
                 consume_crlf(parser, &i);
                 parser->header_count++;
                 if (parser->callbacks.on_trailer != NULL &&
