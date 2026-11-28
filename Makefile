@@ -86,8 +86,8 @@ memcheck: $(TEST_TARGET) $(STRESS_TARGET)
 sanitize:
 	$(MAKE) clean
 	$(MAKE) CFLAGS="-std=c11 -Wall -Wextra -Wpedantic -g -fsanitize=address,undefined" \
-		LDFLAGS="-fsanitize=address,undefined" test stress
-	$(MAKE) clean
+		LDFLAGS="-fsanitize=address,undefined" test stress; \
+		status=$$?; $(MAKE) clean; exit $$status
 
 format:
 	$(CLANG_FORMAT) -i $(FORMAT_SOURCES)
