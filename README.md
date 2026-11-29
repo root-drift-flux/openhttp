@@ -128,7 +128,7 @@ The exact accounting and the error offset for each limit are in
 
 ## Building
 
-With Make (GCC by default):
+With Make (`cc`, the system C compiler, by default):
 
 ```sh
 make            # builds libopenhttp.a
