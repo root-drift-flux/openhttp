@@ -1,3 +1,4 @@
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,14 +9,6 @@
 
 #define MAX_RUNS 100
 
-/* Copies n bytes without a NUL terminator. Used for binary fixture buffers. */
-static void put_bytes(void *dst, const char *src, size_t n)
-{
-    unsigned char *out = dst;
-    for (size_t i = 0; i < n; i++) {
-        out[i] = (unsigned char)src[i];
-    }
-}
 #define OPENHTTP_STRINGIFY_IMPL(value) #value
 #define OPENHTTP_STRINGIFY(value) OPENHTTP_STRINGIFY_IMPL(value)
 
@@ -57,6 +50,53 @@ static void *xmalloc(size_t size)
         fail("out of memory");
     }
     return ptr;
+}
+
+/*
+ * Checked appends for the fixed benchmark input buffers. Every write reports
+ * an error instead of continuing, so a wrong size constant cannot silently
+ * truncate the input or write past the buffer.
+ */
+
+static size_t append_fmt(unsigned char *out, size_t cap, size_t len,
+                         const char *format, ...)
+{
+    va_list args;
+    int written;
+
+    if (len >= cap) {
+        fail("benchmark input buffer too small");
+    }
+    va_start(args, format);
+    written = vsnprintf((char *)out + len, cap - len, format, args);
+    va_end(args);
+    if (written < 0) {
+        fail("benchmark formatting failed");
+    }
+    if ((size_t)written >= cap - len) {
+        fail("benchmark input buffer too small");
+    }
+    return len + (size_t)written;
+}
+
+static size_t append_bytes(unsigned char *out, size_t cap, size_t len,
+                           const void *src, size_t n)
+{
+    if (len > cap || n > cap - len) {
+        fail("benchmark input buffer too small");
+    }
+    memcpy(out + len, src, n);
+    return len + n;
+}
+
+static size_t append_fill(unsigned char *out, size_t cap, size_t len,
+                          unsigned char byte, size_t n)
+{
+    if (len > cap || n > cap - len) {
+        fail("benchmark input buffer too small");
+    }
+    memset(out + len, byte, n);
+    return len + n;
 }
 
 static double now_seconds(void)
@@ -195,17 +235,12 @@ static size_t build_typical(unsigned char *out, size_t cap)
                                          "Upgrade-Insecure-Requests",
                                          "Sec-Fetch-Site",
                                          "Sec-Fetch-Mode" };
-    size_t len = 0;
-    int written =
-        snprintf((char *)out, cap, "GET /api/items?id=42 HTTP/1.1\r\n");
-    len = (size_t)written;
+    size_t len = append_fmt(out, cap, 0, "GET /api/items?id=42 HTTP/1.1\r\n");
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-        written = snprintf((char *)out + len, cap - len, "%s: value-%02u\r\n",
-                           names[i], (unsigned)i);
-        len += (size_t)written;
+        len = append_fmt(out, cap, len, "%s: value-%02u\r\n", names[i],
+                         (unsigned)i);
     }
-    put_bytes(out + len, "\r\n", 2);
-    return len + 2;
+    return append_bytes(out, cap, len, "\r\n", 2);
 }
 
 static struct bench_result bench_typical_16_headers(void)
@@ -224,17 +259,14 @@ static struct bench_result bench_large_headers(void)
     enum { LINES = 8, LINE_LEN = 8000 };
     size_t cap = 16 + (size_t)LINES * (LINE_LEN + 2) + 2 + 1;
     unsigned char *input = xmalloc(cap);
-    size_t len = (size_t)snprintf((char *)input, cap, "GET / HTTP/1.1\r\n");
+    size_t len = append_fmt(input, cap, 0, "GET / HTTP/1.1\r\n");
     for (unsigned i = 0; i < LINES; i++) {
-        put_bytes(input + len, "X-Large: ", 9);
-        len += 9;
-        memset(input + len, 'a' + (int)(i % 26), LINE_LEN - 9);
-        len += LINE_LEN - 9;
-        put_bytes(input + len, "\r\n", 2);
-        len += 2;
+        len = append_bytes(input, cap, len, "X-Large: ", 9);
+        len = append_fill(input, cap, len, (unsigned char)('a' + (int)(i % 26)),
+                          LINE_LEN - 9);
+        len = append_bytes(input, cap, len, "\r\n", 2);
     }
-    put_bytes(input + len, "\r\n", 2);
-    len += 2;
+    len = append_bytes(input, cap, len, "\r\n", 2);
     struct bench_result result = run_repeated(input, len, 1, 2000, NULL);
     free(input);
     return result;
@@ -245,13 +277,12 @@ static struct bench_result bench_fixed_body(void)
     enum { BODY = 65536 };
     size_t cap = 128 + BODY;
     unsigned char *input = xmalloc(cap);
-    size_t head = (size_t)snprintf((char *)input, cap,
-                                   "POST /upload HTTP/1.1\r\n"
-                                   "Content-Length: %d\r\n\r\n",
-                                   BODY);
-    memset(input + head, 'b', BODY);
-    struct bench_result result =
-        run_repeated(input, head + BODY, 1, 2000, NULL);
+    size_t len = append_fmt(input, cap, 0,
+                            "POST /upload HTTP/1.1\r\n"
+                            "Content-Length: %d\r\n\r\n",
+                            BODY);
+    len = append_fill(input, cap, len, 'b', BODY);
+    struct bench_result result = run_repeated(input, len, 1, 2000, NULL);
     free(input);
     return result;
 }
@@ -261,19 +292,15 @@ static struct bench_result bench_chunked_body(void)
     enum { BODY = 65536, CHUNK = 1024 };
     size_t cap = 128 + BODY + (BODY / CHUNK) * 8 + 16;
     unsigned char *input = xmalloc(cap);
-    size_t len = (size_t)snprintf((char *)input, cap,
-                                  "POST /upload HTTP/1.1\r\n"
-                                  "Transfer-Encoding: chunked\r\n\r\n");
+    size_t len = append_fmt(input, cap, 0,
+                            "POST /upload HTTP/1.1\r\n"
+                            "Transfer-Encoding: chunked\r\n\r\n");
     for (unsigned i = 0; i < BODY / CHUNK; i++) {
-        len += (size_t)snprintf((char *)input + len, cap - len, "%x\r\n",
-                                (unsigned)CHUNK);
-        memset(input + len, 'c', CHUNK);
-        len += CHUNK;
-        put_bytes(input + len, "\r\n", 2);
-        len += 2;
+        len = append_fmt(input, cap, len, "%x\r\n", (unsigned)CHUNK);
+        len = append_fill(input, cap, len, 'c', CHUNK);
+        len = append_bytes(input, cap, len, "\r\n", 2);
     }
-    put_bytes(input + len, "0\r\n\r\n", 5);
-    len += 5;
+    len = append_bytes(input, cap, len, "0\r\n\r\n", 5);
     struct bench_result result = run_repeated(input, len, 1, 2000, NULL);
     free(input);
     return result;
