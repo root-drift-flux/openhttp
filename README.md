@@ -37,7 +37,6 @@ details.
 
 ```c
 #include <stdio.h>
-#include <string.h>
 
 #include "openhttp.h"
 
@@ -80,12 +79,12 @@ int main(void)
 {
     static const char request[] =
         "POST /submit HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello";
-    struct oh_callbacks callbacks;
-    memset(&callbacks, 0, sizeof(callbacks));
-    callbacks.on_request = on_request;
-    callbacks.on_headers_complete = on_headers_complete;
-    callbacks.on_body = on_body;
-    callbacks.on_message_complete = on_message_complete;
+    struct oh_callbacks callbacks = {
+        .on_request = on_request,
+        .on_headers_complete = on_headers_complete,
+        .on_body = on_body,
+        .on_message_complete = on_message_complete,
+    };
 
     struct oh_parser *parser = NULL;
     struct oh_error error;

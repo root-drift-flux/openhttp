@@ -277,13 +277,14 @@ static enum oh_status cap_on_trailer(void *context, const char *name,
 
 static struct oh_callbacks capture_callbacks(void)
 {
-    struct oh_callbacks callbacks = { cap_on_request,
-                                      cap_on_header,
-                                      cap_on_headers_complete,
-                                      cap_on_body,
-                                      cap_on_message_complete,
-                                      cap_on_trailer,
-                                      NULL };
+    struct oh_callbacks callbacks = {
+        .on_request = cap_on_request,
+        .on_header = cap_on_header,
+        .on_headers_complete = cap_on_headers_complete,
+        .on_body = cap_on_body,
+        .on_message_complete = cap_on_message_complete,
+        .on_trailer = cap_on_trailer,
+    };
     return callbacks;
 }
 
@@ -675,13 +676,11 @@ static void test_valid_grammar(void)
     /* Optional callbacks may be NULL. */
     static const char optional[] =
         "POST / HTTP/1.1\r\nContent-Length: 2\r\nX-A: b\r\n\r\nhi";
-    struct oh_callbacks optional_callbacks = { cap_on_request,
-                                               NULL,
-                                               cap_on_headers_complete,
-                                               NULL,
-                                               cap_on_message_complete,
-                                               NULL,
-                                               NULL };
+    struct oh_callbacks optional_callbacks = {
+        .on_request = cap_on_request,
+        .on_headers_complete = cap_on_headers_complete,
+        .on_message_complete = cap_on_message_complete,
+    };
     parser = NULL;
     struct oh_error create_error;
     REQUIRE(oh_parser_create(NULL, &optional_callbacks, &cap, &parser,
@@ -943,7 +942,7 @@ static void test_invalid_grammar(void)
     static const char long_body_bad_next[] =
         "POST / HTTP/1.1\r\nContent-Length: 3\r\n\r\nabc\x01";
     {
-        struct oh_options options = { 0, 0, 0, 0, 0 };
+        struct oh_options options = { 0 };
         expect_error_run("long-body-bad-next", &options, long_body_bad_next,
                          sizeof(long_body_bad_next) - 1, OH_SYNTAX_ERROR,
                          sizeof(long_body_bad_next) - 2);
@@ -967,8 +966,7 @@ static void test_limits_and_boundaries(void)
 
     /* Request line boundary and boundary+1 with configured limit. */
     {
-        struct oh_options options = { 0, 0, 0, 0, 0 };
-        options.max_request_line = 32;
+        struct oh_options options = { .max_request_line = 32 };
         char line[64];
         /* Target length 19 gives a request line of 32 bytes. */
         static const char target19[] = "aaaaaaaaaaaaaaaaaaa";
@@ -1008,8 +1006,7 @@ static void test_limits_and_boundaries(void)
 
     /* Header line boundary and boundary+1. */
     {
-        struct oh_options options = { 0, 0, 0, 0, 0 };
-        options.max_header_line = 8;
+        struct oh_options options = { .max_header_line = 8 };
         char data[128];
         int written =
             snprintf(data, sizeof(data), "GET / HTTP/1.1\r\nA: 12345\r\n\r\n");
@@ -1046,8 +1043,7 @@ static void test_limits_and_boundaries(void)
 
     /* Header count boundary and boundary+1, including trailers. */
     {
-        struct oh_options options = { 0, 0, 0, 0, 0 };
-        options.max_header_count = 2;
+        struct oh_options options = { .max_header_count = 2 };
         static const char two_headers[] =
             "GET / HTTP/1.1\r\nA: 1\r\nB: 2\r\n\r\n";
         expect_ok_run("header-count-exact", &options, two_headers,
@@ -1057,7 +1053,7 @@ static void test_limits_and_boundaries(void)
         expect_error_run("header-count-plus1", &options, three_headers,
                          sizeof(three_headers) - 1, OH_LIMIT_EXCEEDED, 28);
 
-        struct oh_options options3 = { 0, 0, 3, 0, 0 };
+        struct oh_options options3 = { .max_header_count = 3 };
         static const char one_header_one_trailer[] =
             "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nX-A: 1\r\n\r\n"
             "0\r\nX-T: 1\r\n\r\n";
@@ -1114,8 +1110,7 @@ static void test_limits_and_boundaries(void)
 
     /* Total header bytes boundary and boundary+1. */
     {
-        struct oh_options options = { 0, 0, 0, 0, 0 };
-        options.max_total_header_bytes = 18;
+        struct oh_options options = { .max_total_header_bytes = 18 };
         static const char exact_total[] = "GET / HTTP/1.1\r\nA: b\r\n\r\n";
         expect_ok_run("total-bytes-exact", &options, exact_total,
                       sizeof(exact_total) - 1, NULL);
@@ -1124,8 +1119,7 @@ static void test_limits_and_boundaries(void)
                          sizeof(over_total) - 1, OH_LIMIT_EXCEEDED, 20);
 
         /* Total header bytes include raw OWS in header lines. */
-        struct oh_options raw_options = { 0, 0, 0, 0, 0 };
-        raw_options.max_total_header_bytes = 18;
+        struct oh_options raw_options = { .max_total_header_bytes = 18 };
         static const char ows_over[] = "GET / HTTP/1.1\r\nX: a \r\n\r\n";
         expect_error_run("total-bytes-raw-ows", &raw_options, ows_over,
                          sizeof(ows_over) - 1, OH_LIMIT_EXCEEDED, 20);
@@ -1139,9 +1133,9 @@ static void test_limits_and_boundaries(void)
             "0\r\nT: 1\r\n\r\n";
         size_t trailer_start =
             index_of(trailer_total, sizeof(trailer_total) - 1, "T: 1");
-        struct oh_options trailer_options = { 0, 0, 0, 0, 0 };
         /* Request line 15 + Transfer-Encoding header 26 = 41. */
-        trailer_options.max_total_header_bytes = 41 + 4;
+        struct oh_options trailer_options = { .max_total_header_bytes =
+                                                  41 + 4 };
         expect_ok_run("trailer-total-exact", &trailer_options, trailer_total,
                       sizeof(trailer_total) - 1, NULL);
         trailer_options.max_total_header_bytes = 41 + 3;
@@ -1211,8 +1205,7 @@ static void test_limits_and_boundaries(void)
 
     /* Content-Length body limit boundary, boundary+1, and default. */
     {
-        struct oh_options options = { 0, 0, 0, 0, 0 };
-        options.max_body_bytes = 5;
+        struct oh_options options = { .max_body_bytes = 5 };
         static const char body5[] =
             "POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\nabcde";
         expect_ok_run("body-limit-exact", &options, body5, sizeof(body5) - 1,
@@ -1245,7 +1238,7 @@ static void test_limits_and_boundaries(void)
                          sizeof(default_over) - 1, OH_LIMIT_EXCEEDED, 33);
     }
     {
-        struct oh_options options = { 0, 0, 0, 0, UINT64_MAX };
+        struct oh_options options = { .max_body_bytes = UINT64_MAX };
         static const char unlimited[] =
             "POST / HTTP/1.1\r\nContent-Length: 18446744073709551615\r\n\r\n";
         struct capture cap;
@@ -1265,8 +1258,7 @@ static void test_limits_and_boundaries(void)
 
     /* Chunked body limit: exact, boundary+1, multi-chunk and trailer count. */
     {
-        struct oh_options options = { 0, 0, 0, 0, 0 };
-        options.max_body_bytes = 5;
+        struct oh_options options = { .max_body_bytes = 5 };
         static const char exact_chunk[] =
             "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
             "5\r\nhello\r\n0\r\n\r\n";
@@ -1307,7 +1299,7 @@ static void test_limits_and_boundaries(void)
         static const char unlimited_chunk[] =
             "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
             "FFFFFFFFFFFFFFFF\r\n";
-        struct oh_options unlimited = { 0, 0, 0, 0, UINT64_MAX };
+        struct oh_options unlimited = { .max_body_bytes = UINT64_MAX };
         capture_init(&cap);
         parser = create_with_capture(&unlimited, &cap);
         REQUIRE(oh_parser_feed(parser, unlimited_chunk,
@@ -1319,7 +1311,7 @@ static void test_limits_and_boundaries(void)
 
     /* All-zero options select defaults; NULL options behave identically. */
     {
-        struct oh_options zero = { 0, 0, 0, 0, 0 };
+        struct oh_options zero = { 0 };
         enum { TARGET_LEN = 8192 - 13 };
         char *line = xmalloc((size_t)TARGET_LEN + 32);
         put_bytes(line, "GET ", 4);
@@ -1457,9 +1449,9 @@ static void test_split_boundary_sweep(void)
     static const char cl_overflow[] =
         "POST / HTTP/1.1\r\nContent-Length: 18446744073709551616\r\n\r\n";
 
-#define PLAIN(n, d, f, g)                               \
-    {                                                   \
-        n, d, sizeof(d) - 1, 0, { 0, 0, 0, 0, 0 }, f, g \
+#define PLAIN(n, d, f, g)                   \
+    {                                       \
+        n, d, sizeof(d) - 1, 0, { 0 }, f, g \
     }
     static const struct sweep_sample samples[] = {
         PLAIN("minimal", "GET / HTTP/1.1\r\n\r\n", OH_OK, OH_OK),
@@ -1500,14 +1492,14 @@ static void test_split_boundary_sweep(void)
           value_nul,
           sizeof(value_nul) - 1,
           0,
-          { 0, 0, 0, 0, 0 },
+          { 0 },
           OH_SYNTAX_ERROR,
           OH_SYNTAX_ERROR },
         { "value-del",
           value_del,
           sizeof(value_del) - 1,
           0,
-          { 0, 0, 0, 0, 0 },
+          { 0 },
           OH_SYNTAX_ERROR,
           OH_SYNTAX_ERROR },
         PLAIN("missing-colon", "GET / HTTP/1.1\r\nNoColon\r\n\r\n",
@@ -1531,7 +1523,7 @@ static void test_split_boundary_sweep(void)
           cl_overflow,
           sizeof(cl_overflow) - 1,
           0,
-          { 0, 0, 0, 0, 0 },
+          { 0 },
           OH_SYNTAX_ERROR,
           OH_SYNTAX_ERROR },
         PLAIN("chunk-ext",
@@ -1578,28 +1570,28 @@ static void test_split_boundary_sweep(void)
           "GET /aaaaaaaaaaaaaaaaaaaaaaaa HTTP/1.1\r\n\r\n",
           sizeof("GET /aaaaaaaaaaaaaaaaaaaaaaaa HTTP/1.1\r\n\r\n") - 1,
           1,
-          { 30, 0, 0, 0, 0 },
+          { .max_request_line = 30 },
           OH_LIMIT_EXCEEDED,
           OH_LIMIT_EXCEEDED },
         { "count-limit",
           "GET / HTTP/1.1\r\nA: 1\r\nB: 2\r\n\r\n",
           sizeof("GET / HTTP/1.1\r\nA: 1\r\nB: 2\r\n\r\n") - 1,
           1,
-          { 0, 0, 1, 0, 0 },
+          { .max_header_count = 1 },
           OH_LIMIT_EXCEEDED,
           OH_LIMIT_EXCEEDED },
         { "body-limit",
           "POST / HTTP/1.1\r\nContent-Length: 4\r\n\r\n",
           sizeof("POST / HTTP/1.1\r\nContent-Length: 4\r\n\r\n") - 1,
           1,
-          { 0, 0, 0, 0, 3 },
+          { .max_body_bytes = 3 },
           OH_LIMIT_EXCEEDED,
           OH_LIMIT_EXCEEDED },
         { "total-limit",
           "GET / HTTP/1.1\r\nA: 1234567890\r\n\r\n",
           sizeof("GET / HTTP/1.1\r\nA: 1234567890\r\n\r\n") - 1,
           1,
-          { 0, 0, 0, 24, 0 },
+          { .max_total_header_bytes = 24 },
           OH_LIMIT_EXCEEDED,
           OH_LIMIT_EXCEEDED },
         { "unlimited-chunk-overflow",
@@ -1609,7 +1601,7 @@ static void test_split_boundary_sweep(void)
                  "10000000000000000\r\n") -
               1,
           1,
-          { 0, 0, 0, 0, UINT64_MAX },
+          { .max_body_bytes = UINT64_MAX },
           OH_SYNTAX_ERROR,
           OH_SYNTAX_ERROR },
         /* A second chunk of UINT64_MAX after a non-zero total must fail at
@@ -1621,7 +1613,7 @@ static void test_split_boundary_sweep(void)
                  "1\r\nx\r\nFFFFFFFFFFFFFFFF\r\n") -
               1,
           1,
-          { 0, 0, 0, 0, UINT64_MAX },
+          { .max_body_bytes = UINT64_MAX },
           OH_LIMIT_EXCEEDED,
           OH_LIMIT_EXCEEDED },
     };
@@ -1847,8 +1839,7 @@ static void test_null_arguments_and_lifecycle(void)
     struct capture cap;
     capture_init(&cap);
     struct oh_callbacks callbacks = capture_callbacks();
-    struct oh_options options = { 0, 0, 0, 0, 0 };
-    options.max_request_line = 40;
+    struct oh_options options = { .max_request_line = 40 };
     struct oh_parser *parser = NULL;
     struct oh_error error;
 

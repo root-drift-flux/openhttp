@@ -184,8 +184,12 @@ static struct bench_result run_repeated(const unsigned char *input,
 {
     struct counters c = { 0, 0 };
     struct oh_callbacks callbacks = {
-        b_request, b_header, b_headers_complete, b_body, b_message_complete,
-        b_trailer, NULL
+        .on_request = b_request,
+        .on_header = b_header,
+        .on_headers_complete = b_headers_complete,
+        .on_body = b_body,
+        .on_message_complete = b_message_complete,
+        .on_trailer = b_trailer,
     };
     struct oh_parser *parser = NULL;
     check_status(oh_parser_create(options, &callbacks, &c, &parser, NULL));

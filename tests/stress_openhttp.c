@@ -408,9 +408,12 @@ int main(int argc, char **argv)
 
     stress_seed = seed;
     struct oh_callbacks callbacks = {
-        on_request, on_header,           on_headers_complete,
-        on_body,    on_message_complete, on_trailer,
-        NULL
+        .on_request = on_request,
+        .on_header = on_header,
+        .on_headers_complete = on_headers_complete,
+        .on_body = on_body,
+        .on_message_complete = on_message_complete,
+        .on_trailer = on_trailer,
     };
     struct trace_state actual = { { NULL, 0, 0 }, { NULL, 0, 0 } };
     callbacks.context = &actual;

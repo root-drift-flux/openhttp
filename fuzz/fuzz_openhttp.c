@@ -140,9 +140,12 @@ static struct run_result run_parser(const struct oh_options *options,
     result.state.abort_at = abort_at;
 
     struct oh_callbacks callbacks = {
-        cb_request, cb_header,           cb_headers_complete,
-        cb_body,    cb_message_complete, cb_trailer,
-        NULL
+        .on_request = cb_request,
+        .on_header = cb_header,
+        .on_headers_complete = cb_headers_complete,
+        .on_body = cb_body,
+        .on_message_complete = cb_message_complete,
+        .on_trailer = cb_trailer,
     };
     struct oh_parser *parser = NULL;
     struct oh_error create_error;
