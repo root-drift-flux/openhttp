@@ -583,6 +583,184 @@ void oh_parser_destroy(struct oh_parser *parser)
     OH_FREE(parser);
 }
 
+/*
+ * Delivers the body bytes the input holds and advances the stream. In the body
+ * states bytes are data, not line syntax, so no line parsing happens here.
+ */
+static enum oh_status consume_body(struct oh_parser *p,
+                                   const unsigned char *bytes, size_t size,
+                                   size_t *index)
+{
+    enum oh_state state = p->state;
+    size_t take = size - *index;
+
+    if (p->body_remaining < (uint64_t)take) {
+        take = (size_t)p->body_remaining;
+    }
+    if (take == 0) {
+        return fail(p, OH_SYNTAX_ERROR, p->bytes_consumed);
+    }
+    const char *body = (const char *)(bytes + *index);
+    p->body_remaining -= (uint64_t)take;
+    p->bytes_consumed += (uint64_t)take;
+    *index += take;
+
+    if (p->callbacks.on_body != NULL &&
+        p->callbacks.on_body(p->context, body, take) != OH_OK) {
+        return fail(p, OH_ABORTED, p->bytes_consumed);
+    }
+
+    if (p->body_remaining != 0) {
+        return OH_OK;
+    }
+    if (state == OH_STATE_FIXED_BODY) {
+        if (p->callbacks.on_message_complete(p->context) != OH_OK) {
+            return fail(p, OH_ABORTED, p->bytes_consumed);
+        }
+        p->state = OH_STATE_COMPLETE;
+    } else {
+        p->state = OH_STATE_CHUNK_DATA_CRLF;
+    }
+    p->line_len = 0;
+    p->line_cr = 0;
+    return OH_OK;
+}
+
+/*
+ * The empty line that ends the header or trailer section. Headers move to the
+ * body framing the message selected; trailers complete the message.
+ */
+static enum oh_status finish_section(struct oh_parser *p, int trailer,
+                                     size_t *index)
+{
+    consume_crlf(p, index);
+    if (trailer) {
+        if (p->callbacks.on_message_complete(p->context) != OH_OK) {
+            return fail(p, OH_ABORTED, p->bytes_consumed);
+        }
+        p->state = OH_STATE_COMPLETE;
+        p->line_len = 0;
+        return OH_OK;
+    }
+    if (p->callbacks.on_headers_complete(p->context, p->content_length,
+                                         p->chunked) != OH_OK) {
+        return fail(p, OH_ABORTED, p->bytes_consumed);
+    }
+    if (p->chunked) {
+        p->chunk_size = 0;
+        p->chunk_has_digit = 0;
+        p->line_start = p->bytes_consumed;
+        p->state = OH_STATE_CHUNK_SIZE;
+    } else if (p->content_length > 0) {
+        p->body_remaining = p->content_length;
+        p->state = OH_STATE_FIXED_BODY;
+    } else {
+        if (p->callbacks.on_message_complete(p->context) != OH_OK) {
+            return fail(p, OH_ABORTED, p->bytes_consumed);
+        }
+        p->state = OH_STATE_COMPLETE;
+    }
+    p->line_len = 0;
+    return OH_OK;
+}
+
+/*
+ * Completes the line whose CR is pending. c must be the LF that ends it; any
+ * other byte is a bare CR. Header and trailer lines share one tail, selected
+ * by the trailer flag.
+ */
+static enum oh_status complete_line(struct oh_parser *p, unsigned char c,
+                                    size_t *index)
+{
+    if (c != '\n') {
+        /* A bare CR is the offending byte. */
+        return fail(p, OH_SYNTAX_ERROR, p->cr_offset);
+    }
+    switch (p->state) {
+    case OH_STATE_REQUEST_LINE: {
+        if (p->request_part != OH_REQ_VERSION || p->version_pos != 8) {
+            return fail(p, OH_SYNTAX_ERROR, p->cr_offset);
+        }
+        consume_crlf(p, index);
+        const char *method = p->line;
+        const char *target = p->line + p->method_len + 1;
+        const char *version = p->line + p->method_len + 1 + p->target_len + 1;
+        if (p->callbacks.on_request(p->context, method, p->method_len, target,
+                                    p->target_len, version, 8) != OH_OK) {
+            return fail(p, OH_ABORTED, p->bytes_consumed);
+        }
+        p->state = OH_STATE_HEADERS;
+        p->line_len = 0;
+        p->has_colon = 0;
+        p->header_name_len = 0;
+        return OH_OK;
+    }
+    case OH_STATE_HEADERS:
+    case OH_STATE_TRAILERS: {
+        int trailer = p->state == OH_STATE_TRAILERS;
+        uint32_t value_start;
+        uint32_t value_end;
+        enum oh_status status;
+
+        if (p->line_len == 0) {
+            return finish_section(p, trailer, index);
+        }
+        status = finish_header_line(p, trailer, &value_start, &value_end);
+        if (status != OH_OK) {
+            return status;
+        }
+        consume_crlf(p, index);
+        p->header_count++;
+        oh_header_fn callback =
+            trailer ? p->callbacks.on_trailer : p->callbacks.on_header;
+        if (callback != NULL &&
+            callback(p->context, p->line, p->header_name_len,
+                     p->line + value_start,
+                     (size_t)(value_end - value_start)) != OH_OK) {
+            return fail(p, OH_ABORTED, p->bytes_consumed);
+        }
+        p->line_len = 0;
+        p->has_colon = 0;
+        p->header_name_len = 0;
+        return OH_OK;
+    }
+    case OH_STATE_CHUNK_SIZE: {
+        if (!p->chunk_has_digit) {
+            return fail(p, OH_SYNTAX_ERROR, p->cr_offset);
+        }
+        if (p->total_body_bytes > p->options.max_body_bytes ||
+            p->chunk_size > p->options.max_body_bytes - p->total_body_bytes) {
+            return fail(p, OH_LIMIT_EXCEEDED, p->line_start);
+        }
+        if (p->chunk_size == 0) {
+            consume_crlf(p, index);
+            p->state = OH_STATE_TRAILERS;
+            p->line_len = 0;
+            p->has_colon = 0;
+            p->header_name_len = 0;
+        } else {
+            p->total_body_bytes += p->chunk_size;
+            p->body_remaining = p->chunk_size;
+            consume_crlf(p, index);
+            p->state = OH_STATE_CHUNK_DATA;
+            p->line_len = 0;
+        }
+        return OH_OK;
+    }
+    case OH_STATE_CHUNK_DATA_CRLF: {
+        consume_crlf(p, index);
+        p->chunk_size = 0;
+        p->chunk_has_digit = 0;
+        p->line_start = p->bytes_consumed;
+        p->state = OH_STATE_CHUNK_SIZE;
+        p->line_len = 0;
+        return OH_OK;
+    }
+    default:
+        return fail(p, OH_SYNTAX_ERROR, p->bytes_consumed);
+    }
+}
+
 enum oh_status oh_parser_feed(struct oh_parser *parser, const void *data,
                               size_t size)
 {
@@ -613,41 +791,12 @@ enum oh_status oh_parser_feed(struct oh_parser *parser, const void *data,
             parser->state = OH_STATE_REQUEST_LINE;
         }
         enum oh_state state = parser->state;
+        enum oh_status status = OH_OK;
 
         if (state == OH_STATE_FIXED_BODY || state == OH_STATE_CHUNK_DATA) {
-            size_t remaining = size - i;
-            size_t take = remaining;
-            if (parser->body_remaining < (uint64_t)take) {
-                take = (size_t)parser->body_remaining;
-            }
-            if (take == 0) {
-                return fail(parser, OH_SYNTAX_ERROR, parser->bytes_consumed);
-            }
-            const char *body = (const char *)(bytes + i);
-            parser->body_remaining -= (uint64_t)take;
-            parser->bytes_consumed += (uint64_t)take;
-            i += take;
-
-            if (parser->callbacks.on_body != NULL &&
-                parser->callbacks.on_body(parser->context, body, take) !=
-                    OH_OK) {
-                return fail(parser, OH_ABORTED, parser->bytes_consumed);
-            }
-
-            if (state == OH_STATE_FIXED_BODY) {
-                if (parser->body_remaining == 0) {
-                    if (parser->callbacks.on_message_complete(
-                            parser->context) != OH_OK) {
-                        return fail(parser, OH_ABORTED, parser->bytes_consumed);
-                    }
-                    parser->state = OH_STATE_COMPLETE;
-                    parser->line_len = 0;
-                    parser->line_cr = 0;
-                }
-            } else if (parser->body_remaining == 0) {
-                parser->state = OH_STATE_CHUNK_DATA_CRLF;
-                parser->line_len = 0;
-                parser->line_cr = 0;
+            status = consume_body(parser, bytes, size, &i);
+            if (status != OH_OK) {
+                return status;
             }
             continue;
         }
@@ -655,148 +804,9 @@ enum oh_status oh_parser_feed(struct oh_parser *parser, const void *data,
         unsigned char c = bytes[i];
 
         if (parser->line_cr) {
-            if (c != '\n') {
-                /* A bare CR is the offending byte. */
-                return fail(parser, OH_SYNTAX_ERROR, parser->cr_offset);
-            }
-            enum oh_status status = OH_OK;
-            switch (state) {
-            case OH_STATE_REQUEST_LINE: {
-                if (parser->request_part != OH_REQ_VERSION ||
-                    parser->version_pos != 8) {
-                    return fail(parser, OH_SYNTAX_ERROR, parser->cr_offset);
-                }
-                consume_crlf(parser, &i);
-                const char *method = parser->line;
-                const char *target = parser->line + parser->method_len + 1;
-                const char *version = parser->line + parser->method_len + 1 +
-                                      parser->target_len + 1;
-                if (parser->callbacks.on_request(
-                        parser->context, method, parser->method_len, target,
-                        parser->target_len, version, 8) != OH_OK) {
-                    return fail(parser, OH_ABORTED, parser->bytes_consumed);
-                }
-                parser->state = OH_STATE_HEADERS;
-                parser->line_len = 0;
-                parser->has_colon = 0;
-                parser->header_name_len = 0;
-                break;
-            }
-            case OH_STATE_HEADERS: {
-                if (parser->line_len == 0) {
-                    consume_crlf(parser, &i);
-                    if (parser->callbacks.on_headers_complete(
-                            parser->context, parser->content_length,
-                            parser->chunked) != OH_OK) {
-                        return fail(parser, OH_ABORTED, parser->bytes_consumed);
-                    }
-                    if (parser->chunked) {
-                        parser->chunk_size = 0;
-                        parser->chunk_has_digit = 0;
-                        parser->line_start = parser->bytes_consumed;
-                        parser->state = OH_STATE_CHUNK_SIZE;
-                    } else if (parser->content_length > 0) {
-                        parser->body_remaining = parser->content_length;
-                        parser->state = OH_STATE_FIXED_BODY;
-                    } else {
-                        if (parser->callbacks.on_message_complete(
-                                parser->context) != OH_OK) {
-                            return fail(parser, OH_ABORTED,
-                                        parser->bytes_consumed);
-                        }
-                        parser->state = OH_STATE_COMPLETE;
-                    }
-                    parser->line_len = 0;
-                    break;
-                }
-                uint32_t value_start;
-                uint32_t value_end;
-                status =
-                    finish_header_line(parser, 0, &value_start, &value_end);
-                if (status != OH_OK) {
-                    return status;
-                }
-                consume_crlf(parser, &i);
-                parser->header_count++;
-                if (parser->callbacks.on_header != NULL &&
-                    parser->callbacks.on_header(
-                        parser->context, parser->line, parser->header_name_len,
-                        parser->line + value_start,
-                        (size_t)(value_end - value_start)) != OH_OK) {
-                    return fail(parser, OH_ABORTED, parser->bytes_consumed);
-                }
-                parser->line_len = 0;
-                parser->has_colon = 0;
-                parser->header_name_len = 0;
-                break;
-            }
-            case OH_STATE_CHUNK_SIZE: {
-                if (!parser->chunk_has_digit) {
-                    return fail(parser, OH_SYNTAX_ERROR, parser->cr_offset);
-                }
-                if (parser->total_body_bytes > parser->options.max_body_bytes ||
-                    parser->chunk_size > parser->options.max_body_bytes -
-                                             parser->total_body_bytes) {
-                    return fail(parser, OH_LIMIT_EXCEEDED, parser->line_start);
-                }
-                if (parser->chunk_size == 0) {
-                    consume_crlf(parser, &i);
-                    parser->state = OH_STATE_TRAILERS;
-                    parser->line_len = 0;
-                    parser->has_colon = 0;
-                    parser->header_name_len = 0;
-                } else {
-                    parser->total_body_bytes += parser->chunk_size;
-                    parser->body_remaining = parser->chunk_size;
-                    consume_crlf(parser, &i);
-                    parser->state = OH_STATE_CHUNK_DATA;
-                    parser->line_len = 0;
-                }
-                break;
-            }
-            case OH_STATE_CHUNK_DATA_CRLF: {
-                consume_crlf(parser, &i);
-                parser->chunk_size = 0;
-                parser->chunk_has_digit = 0;
-                parser->line_start = parser->bytes_consumed;
-                parser->state = OH_STATE_CHUNK_SIZE;
-                parser->line_len = 0;
-                break;
-            }
-            case OH_STATE_TRAILERS: {
-                if (parser->line_len == 0) {
-                    consume_crlf(parser, &i);
-                    if (parser->callbacks.on_message_complete(
-                            parser->context) != OH_OK) {
-                        return fail(parser, OH_ABORTED, parser->bytes_consumed);
-                    }
-                    parser->state = OH_STATE_COMPLETE;
-                    parser->line_len = 0;
-                    break;
-                }
-                uint32_t value_start;
-                uint32_t value_end;
-                status =
-                    finish_header_line(parser, 1, &value_start, &value_end);
-                if (status != OH_OK) {
-                    return status;
-                }
-                consume_crlf(parser, &i);
-                parser->header_count++;
-                if (parser->callbacks.on_trailer != NULL &&
-                    parser->callbacks.on_trailer(
-                        parser->context, parser->line, parser->header_name_len,
-                        parser->line + value_start,
-                        (size_t)(value_end - value_start)) != OH_OK) {
-                    return fail(parser, OH_ABORTED, parser->bytes_consumed);
-                }
-                parser->line_len = 0;
-                parser->has_colon = 0;
-                parser->header_name_len = 0;
-                break;
-            }
-            default:
-                return fail(parser, OH_SYNTAX_ERROR, parser->bytes_consumed);
+            status = complete_line(parser, c, &i);
+            if (status != OH_OK) {
+                return status;
             }
             continue;
         }
@@ -813,7 +823,6 @@ enum oh_status oh_parser_feed(struct oh_parser *parser, const void *data,
             return fail(parser, OH_SYNTAX_ERROR, parser->bytes_consumed);
         }
 
-        enum oh_status status = OH_OK;
         switch (state) {
         case OH_STATE_REQUEST_LINE:
             status = process_request_byte(parser, c);
