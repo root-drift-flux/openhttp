@@ -511,26 +511,23 @@ enum oh_status oh_parser_create(const struct oh_options *options,
                                 void *context, struct oh_parser **out_parser,
                                 struct oh_error *out_error)
 {
+    struct oh_options resolved;
+    struct oh_parser *parser = NULL;
+    enum oh_status status = OH_OK;
+
     if (out_parser == NULL) {
-        if (out_error != NULL) {
-            out_error->code = OH_INVALID_ARGUMENT;
-            out_error->offset = 0;
-        }
-        return OH_INVALID_ARGUMENT;
+        status = OH_INVALID_ARGUMENT;
+        goto out;
     }
     *out_parser = NULL;
 
     if (callbacks == NULL || callbacks->on_request == NULL ||
         callbacks->on_headers_complete == NULL ||
         callbacks->on_message_complete == NULL) {
-        if (out_error != NULL) {
-            out_error->code = OH_INVALID_ARGUMENT;
-            out_error->offset = 0;
-        }
-        return OH_INVALID_ARGUMENT;
+        status = OH_INVALID_ARGUMENT;
+        goto out;
     }
 
-    struct oh_options resolved;
     apply_option_defaults(options, &resolved);
 
     uint32_t line_limit = resolved.max_request_line > resolved.max_header_line
@@ -538,40 +535,35 @@ enum oh_status oh_parser_create(const struct oh_options *options,
                               : resolved.max_header_line;
     size_t line_capacity = (size_t)line_limit;
 
-    struct oh_parser *p = OH_MALLOC(sizeof(*p));
-    if (p == NULL) {
-        if (out_error != NULL) {
-            out_error->code = OH_OUT_OF_MEMORY;
-            out_error->offset = 0;
-        }
-        return OH_OUT_OF_MEMORY;
+    parser = OH_MALLOC(sizeof(*parser));
+    if (parser == NULL) {
+        status = OH_OUT_OF_MEMORY;
+        goto out;
     }
-    p->line = OH_MALLOC(line_capacity);
-    if (p->line == NULL) {
-        OH_FREE(p);
-        if (out_error != NULL) {
-            out_error->code = OH_OUT_OF_MEMORY;
-            out_error->offset = 0;
-        }
-        return OH_OUT_OF_MEMORY;
+    parser->line = OH_MALLOC(line_capacity);
+    if (parser->line == NULL) {
+        OH_FREE(parser);
+        status = OH_OUT_OF_MEMORY;
+        goto out;
     }
 
-    p->options = resolved;
-    p->callbacks = *callbacks;
-    p->context = context != NULL ? context : callbacks->context;
-    p->line_capacity = line_capacity;
-    p->state = OH_STATE_COMPLETE;
-    p->error.code = OH_OK;
-    p->error.offset = 0;
-    p->bytes_consumed = 0;
-    reset_message(p);
+    parser->options = resolved;
+    parser->callbacks = *callbacks;
+    parser->context = context != NULL ? context : callbacks->context;
+    parser->line_capacity = line_capacity;
+    parser->state = OH_STATE_COMPLETE;
+    parser->error.code = OH_OK;
+    parser->error.offset = 0;
+    parser->bytes_consumed = 0;
+    reset_message(parser);
 
-    *out_parser = p;
+    *out_parser = parser;
+out:
     if (out_error != NULL) {
-        out_error->code = OH_OK;
+        out_error->code = status;
         out_error->offset = 0;
     }
-    return OH_OK;
+    return status;
 }
 
 void oh_parser_destroy(struct oh_parser *parser)
