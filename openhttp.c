@@ -185,125 +185,127 @@ static int ascii_name_equal(const char *name, uint32_t name_len,
     return 1;
 }
 
-static enum oh_status fail(struct oh_parser *p, enum oh_status code,
+static enum oh_status fail(struct oh_parser *parser, enum oh_status code,
                            uint64_t offset)
 {
-    p->state = OH_STATE_FAILED;
-    p->error.code = code;
-    p->error.offset = offset;
-    p->bytes_consumed = offset;
+    parser->state = OH_STATE_FAILED;
+    parser->error.code = code;
+    parser->error.offset = offset;
+    parser->bytes_consumed = offset;
     return code;
 }
 
-static void reset_message(struct oh_parser *p)
+static void reset_message(struct oh_parser *parser)
 {
-    p->line_len = 0;
-    p->line_cr = 0;
-    p->line_start = 0;
-    p->request_part = OH_REQ_METHOD;
-    p->method_len = 0;
-    p->target_len = 0;
-    p->version_pos = 0;
-    p->has_colon = 0;
-    p->header_name_len = 0;
-    p->header_count = 0;
-    p->total_header_bytes = 0;
-    p->content_length = 0;
-    p->content_length_seen = 0;
-    p->transfer_encoding_seen = 0;
-    p->chunked = 0;
-    p->body_remaining = 0;
-    p->total_body_bytes = 0;
-    p->chunk_size = 0;
-    p->chunk_has_digit = 0;
+    parser->line_len = 0;
+    parser->line_cr = 0;
+    parser->line_start = 0;
+    parser->request_part = OH_REQ_METHOD;
+    parser->method_len = 0;
+    parser->target_len = 0;
+    parser->version_pos = 0;
+    parser->has_colon = 0;
+    parser->header_name_len = 0;
+    parser->header_count = 0;
+    parser->total_header_bytes = 0;
+    parser->content_length = 0;
+    parser->content_length_seen = 0;
+    parser->transfer_encoding_seen = 0;
+    parser->chunked = 0;
+    parser->body_remaining = 0;
+    parser->total_body_bytes = 0;
+    parser->chunk_size = 0;
+    parser->chunk_has_digit = 0;
 }
 
-static enum oh_status process_request_byte(struct oh_parser *p, unsigned char c)
+static enum oh_status process_request_byte(struct oh_parser *parser,
+                                           unsigned char c)
 {
-    uint64_t offset = p->bytes_consumed;
+    uint64_t offset = parser->bytes_consumed;
 
-    if (p->line_len == 0) {
-        p->line_start = offset;
+    if (parser->line_len == 0) {
+        parser->line_start = offset;
     }
-    if (p->line_len >= p->options.max_request_line ||
-        p->total_header_bytes >= p->options.max_total_header_bytes) {
-        return fail(p, OH_LIMIT_EXCEEDED, offset);
+    if (parser->line_len >= parser->options.max_request_line ||
+        parser->total_header_bytes >= parser->options.max_total_header_bytes) {
+        return fail(parser, OH_LIMIT_EXCEEDED, offset);
     }
 
-    switch (p->request_part) {
+    switch (parser->request_part) {
     case OH_REQ_METHOD:
         if (c == ' ') {
-            if (p->method_len == 0) {
-                return fail(p, OH_SYNTAX_ERROR, offset);
+            if (parser->method_len == 0) {
+                return fail(parser, OH_SYNTAX_ERROR, offset);
             }
-            p->request_part = OH_REQ_TARGET;
-            p->target_len = 0;
+            parser->request_part = OH_REQ_TARGET;
+            parser->target_len = 0;
         } else if (is_tchar(c)) {
-            p->method_len++;
+            parser->method_len++;
         } else {
-            return fail(p, OH_SYNTAX_ERROR, offset);
+            return fail(parser, OH_SYNTAX_ERROR, offset);
         }
         break;
     case OH_REQ_TARGET:
         if (c == ' ') {
-            if (p->target_len == 0) {
-                return fail(p, OH_SYNTAX_ERROR, offset);
+            if (parser->target_len == 0) {
+                return fail(parser, OH_SYNTAX_ERROR, offset);
             }
-            p->request_part = OH_REQ_VERSION;
-            p->version_pos = 0;
+            parser->request_part = OH_REQ_VERSION;
+            parser->version_pos = 0;
         } else if (c >= 0x21 && c <= 0x7e) {
-            p->target_len++;
+            parser->target_len++;
         } else {
-            return fail(p, OH_SYNTAX_ERROR, offset);
+            return fail(parser, OH_SYNTAX_ERROR, offset);
         }
         break;
     case OH_REQ_VERSION:
-        if (p->version_pos >= 8 ||
-            c != (unsigned char)"HTTP/1.1"[p->version_pos]) {
-            return fail(p, OH_SYNTAX_ERROR, offset);
+        if (parser->version_pos >= 8 ||
+            c != (unsigned char)"HTTP/1.1"[parser->version_pos]) {
+            return fail(parser, OH_SYNTAX_ERROR, offset);
         }
-        p->version_pos++;
+        parser->version_pos++;
         break;
     }
 
-    p->line[p->line_len] = (char)c;
-    p->line_len++;
-    p->total_header_bytes++;
+    parser->line[parser->line_len] = (char)c;
+    parser->line_len++;
+    parser->total_header_bytes++;
     return OH_OK;
 }
 
-static enum oh_status process_header_byte(struct oh_parser *p, unsigned char c)
+static enum oh_status process_header_byte(struct oh_parser *parser,
+                                          unsigned char c)
 {
-    uint64_t offset = p->bytes_consumed;
+    uint64_t offset = parser->bytes_consumed;
 
-    if (p->line_len == 0) {
-        p->line_start = offset;
-        if (p->header_count >= p->options.max_header_count) {
-            return fail(p, OH_LIMIT_EXCEEDED, offset);
+    if (parser->line_len == 0) {
+        parser->line_start = offset;
+        if (parser->header_count >= parser->options.max_header_count) {
+            return fail(parser, OH_LIMIT_EXCEEDED, offset);
         }
     }
-    if (p->line_len >= p->options.max_header_line ||
-        p->total_header_bytes >= p->options.max_total_header_bytes) {
-        return fail(p, OH_LIMIT_EXCEEDED, offset);
+    if (parser->line_len >= parser->options.max_header_line ||
+        parser->total_header_bytes >= parser->options.max_total_header_bytes) {
+        return fail(parser, OH_LIMIT_EXCEEDED, offset);
     }
 
-    if (!p->has_colon) {
+    if (!parser->has_colon) {
         if (c == ':') {
-            if (p->line_len == 0) {
-                return fail(p, OH_SYNTAX_ERROR, offset);
+            if (parser->line_len == 0) {
+                return fail(parser, OH_SYNTAX_ERROR, offset);
             }
-            p->header_name_len = p->line_len;
-            p->has_colon = 1;
+            parser->header_name_len = parser->line_len;
+            parser->has_colon = 1;
         } else if (!is_tchar(c)) {
-            return fail(p, OH_SYNTAX_ERROR, offset);
+            return fail(parser, OH_SYNTAX_ERROR, offset);
         }
     } else if (!is_header_value_char(c)) {
-        return fail(p, OH_SYNTAX_ERROR, offset);
+        return fail(parser, OH_SYNTAX_ERROR, offset);
     }
 
-    p->line[p->line_len] = (char)c;
-    p->line_len++;
-    p->total_header_bytes++;
+    parser->line[parser->line_len] = (char)c;
+    parser->line_len++;
+    parser->total_header_bytes++;
     return OH_OK;
 }
 
@@ -312,134 +314,139 @@ static enum oh_status process_header_byte(struct oh_parser *p, unsigned char c)
  * digits are never stored: line_len counts the bytes before the CR and
  * restarts at every chunk-size line.
  */
-static enum oh_status process_chunk_size_byte(struct oh_parser *p,
+static enum oh_status process_chunk_size_byte(struct oh_parser *parser,
                                               unsigned char c)
 {
     int digit = hex_value(c);
 
-    if (p->line_len >= p->options.max_header_line) {
-        return fail(p, OH_LIMIT_EXCEEDED, p->bytes_consumed);
+    if (parser->line_len >= parser->options.max_header_line) {
+        return fail(parser, OH_LIMIT_EXCEEDED, parser->bytes_consumed);
     }
-    p->line_len++;
+    parser->line_len++;
     if (digit < 0) {
-        return fail(p, OH_SYNTAX_ERROR, p->bytes_consumed);
+        return fail(parser, OH_SYNTAX_ERROR, parser->bytes_consumed);
     }
-    if (p->chunk_size > (UINT64_MAX - (uint64_t)digit) / 16) {
-        return fail(p, OH_SYNTAX_ERROR, p->bytes_consumed);
+    if (parser->chunk_size > (UINT64_MAX - (uint64_t)digit) / 16) {
+        return fail(parser, OH_SYNTAX_ERROR, parser->bytes_consumed);
     }
-    p->chunk_size = p->chunk_size * 16 + (uint64_t)digit;
-    p->chunk_has_digit = 1;
+    parser->chunk_size = parser->chunk_size * 16 + (uint64_t)digit;
+    parser->chunk_has_digit = 1;
     return OH_OK;
 }
 
-static void header_value_bounds(const struct oh_parser *p, uint32_t *out_start,
-                                uint32_t *out_end)
+static void header_value_bounds(const struct oh_parser *parser,
+                                uint32_t *out_start, uint32_t *out_end)
 {
-    uint32_t start = p->header_name_len + 1;
-    uint32_t end = p->line_len;
+    uint32_t start = parser->header_name_len + 1;
+    uint32_t end = parser->line_len;
 
-    while (start < end && is_ows((unsigned char)p->line[start])) {
+    while (start < end && is_ows((unsigned char)parser->line[start])) {
         start++;
     }
-    while (end > start && is_ows((unsigned char)p->line[end - 1])) {
+    while (end > start && is_ows((unsigned char)parser->line[end - 1])) {
         end--;
     }
     *out_start = start;
     *out_end = end;
 }
 
-static enum oh_status finish_header_line(struct oh_parser *p, int trailer,
+static enum oh_status finish_header_line(struct oh_parser *parser, int trailer,
                                          uint32_t *out_value_start,
                                          uint32_t *out_value_end)
 {
     uint32_t value_start;
     uint32_t value_end;
 
-    if (!p->has_colon) {
-        return fail(p, OH_SYNTAX_ERROR, p->cr_offset);
+    if (!parser->has_colon) {
+        return fail(parser, OH_SYNTAX_ERROR, parser->cr_offset);
     }
 
-    header_value_bounds(p, &value_start, &value_end);
+    header_value_bounds(parser, &value_start, &value_end);
     *out_value_start = value_start;
     *out_value_end = value_end;
 
     if (trailer) {
-        if (ascii_name_equal(p->line, p->header_name_len, "content-length",
-                             sizeof("content-length") - 1) ||
-            ascii_name_equal(p->line, p->header_name_len, "transfer-encoding",
+        if (ascii_name_equal(parser->line, parser->header_name_len,
+                             "content-length", sizeof("content-length") - 1) ||
+            ascii_name_equal(parser->line, parser->header_name_len,
+                             "transfer-encoding",
                              sizeof("transfer-encoding") - 1)) {
-            return fail(p, OH_SYNTAX_ERROR, p->line_start);
+            return fail(parser, OH_SYNTAX_ERROR, parser->line_start);
         }
         return OH_OK;
     }
 
-    if (ascii_name_equal(p->line, p->header_name_len, "content-length",
-                         sizeof("content-length") - 1)) {
-        if (p->content_length_seen) {
-            return fail(p, OH_SYNTAX_ERROR, p->line_start);
+    if (ascii_name_equal(parser->line, parser->header_name_len,
+                         "content-length", sizeof("content-length") - 1)) {
+        if (parser->content_length_seen) {
+            return fail(parser, OH_SYNTAX_ERROR, parser->line_start);
         }
         if (value_start == value_end) {
-            return fail(p, OH_SYNTAX_ERROR, p->line_start + p->line_len);
+            return fail(parser, OH_SYNTAX_ERROR,
+                        parser->line_start + parser->line_len);
         }
         uint64_t value = 0;
         for (uint32_t i = value_start; i < value_end; i++) {
-            unsigned char c = (unsigned char)p->line[i];
+            unsigned char c = (unsigned char)parser->line[i];
             if (c < '0' || c > '9') {
-                return fail(p, OH_SYNTAX_ERROR, p->line_start + i);
+                return fail(parser, OH_SYNTAX_ERROR, parser->line_start + i);
             }
             uint64_t digit = (uint64_t)(c - '0');
             if (value > (UINT64_MAX - digit) / 10) {
-                return fail(p, OH_SYNTAX_ERROR, p->line_start + i);
+                return fail(parser, OH_SYNTAX_ERROR, parser->line_start + i);
             }
             value = value * 10 + digit;
         }
-        if (p->transfer_encoding_seen) {
-            return fail(p, OH_SYNTAX_ERROR, p->line_start);
+        if (parser->transfer_encoding_seen) {
+            return fail(parser, OH_SYNTAX_ERROR, parser->line_start);
         }
-        if (value > p->options.max_body_bytes) {
-            return fail(p, OH_LIMIT_EXCEEDED, p->line_start + value_start);
+        if (value > parser->options.max_body_bytes) {
+            return fail(parser, OH_LIMIT_EXCEEDED,
+                        parser->line_start + value_start);
         }
-        p->content_length = value;
-        p->content_length_seen = 1;
-    } else if (ascii_name_equal(p->line, p->header_name_len,
+        parser->content_length = value;
+        parser->content_length_seen = 1;
+    } else if (ascii_name_equal(parser->line, parser->header_name_len,
                                 "transfer-encoding",
                                 sizeof("transfer-encoding") - 1)) {
         static const char expected[] = "chunked";
         uint32_t value_len = value_end - value_start;
 
-        if (p->transfer_encoding_seen) {
-            return fail(p, OH_SYNTAX_ERROR, p->line_start);
+        if (parser->transfer_encoding_seen) {
+            return fail(parser, OH_SYNTAX_ERROR, parser->line_start);
         }
         if (value_len == 0) {
-            return fail(p, OH_SYNTAX_ERROR, p->line_start + p->line_len);
+            return fail(parser, OH_SYNTAX_ERROR,
+                        parser->line_start + parser->line_len);
         }
 
         uint32_t common = value_len < (uint32_t)(sizeof(expected) - 1)
                               ? value_len
                               : (uint32_t)(sizeof(expected) - 1);
         for (uint32_t i = 0; i < common; i++) {
-            unsigned char c = (unsigned char)p->line[value_start + i];
+            unsigned char c = (unsigned char)parser->line[value_start + i];
             if (c >= 'A' && c <= 'Z') {
                 c = (unsigned char)(c - 'A' + 'a');
             }
             if (c != (unsigned char)expected[i]) {
-                return fail(p, OH_SYNTAX_ERROR,
-                            p->line_start + value_start + i);
+                return fail(parser, OH_SYNTAX_ERROR,
+                            parser->line_start + value_start + i);
             }
         }
         if (value_len > (uint32_t)(sizeof(expected) - 1)) {
-            return fail(p, OH_SYNTAX_ERROR,
-                        p->line_start + value_start +
+            return fail(parser, OH_SYNTAX_ERROR,
+                        parser->line_start + value_start +
                             (uint32_t)(sizeof(expected) - 1));
         }
         if (value_len < (uint32_t)(sizeof(expected) - 1)) {
-            return fail(p, OH_SYNTAX_ERROR, p->line_start + p->line_len);
+            return fail(parser, OH_SYNTAX_ERROR,
+                        parser->line_start + parser->line_len);
         }
-        if (p->content_length_seen) {
-            return fail(p, OH_SYNTAX_ERROR, p->line_start);
+        if (parser->content_length_seen) {
+            return fail(parser, OH_SYNTAX_ERROR, parser->line_start);
         }
-        p->transfer_encoding_seen = 1;
-        p->chunked = 1;
+        parser->transfer_encoding_seen = 1;
+        parser->chunked = 1;
     }
     return OH_OK;
 }
@@ -449,11 +456,11 @@ static enum oh_status finish_header_line(struct oh_parser *p, int trailer,
  * byte is the LF and that the counter cannot pass UINT64_MAX, so this only
  * advances the counter by one and cannot overflow.
  */
-static void consume_crlf(struct oh_parser *p, size_t *index)
+static void consume_crlf(struct oh_parser *parser, size_t *index)
 {
-    p->bytes_consumed += 1;
+    parser->bytes_consumed += 1;
     (*index)++;
-    p->line_cr = 0;
+    parser->line_cr = 0;
 }
 
 const char *oh_status_string(enum oh_status status)
@@ -577,42 +584,42 @@ void oh_parser_destroy(struct oh_parser *parser)
  * Delivers the body bytes the input holds and advances the stream. In the body
  * states bytes are data, not line syntax, so no line parsing happens here.
  */
-static enum oh_status consume_body(struct oh_parser *p,
+static enum oh_status consume_body(struct oh_parser *parser,
                                    const unsigned char *bytes, size_t size,
                                    size_t *index)
 {
-    enum oh_state state = p->state;
+    enum oh_state state = parser->state;
     size_t take = size - *index;
 
-    if (p->body_remaining < (uint64_t)take) {
-        take = (size_t)p->body_remaining;
+    if (parser->body_remaining < (uint64_t)take) {
+        take = (size_t)parser->body_remaining;
     }
     if (take == 0) {
-        return fail(p, OH_SYNTAX_ERROR, p->bytes_consumed);
+        return fail(parser, OH_SYNTAX_ERROR, parser->bytes_consumed);
     }
     const char *body = (const char *)(bytes + *index);
-    p->body_remaining -= (uint64_t)take;
-    p->bytes_consumed += (uint64_t)take;
+    parser->body_remaining -= (uint64_t)take;
+    parser->bytes_consumed += (uint64_t)take;
     *index += take;
 
-    if (p->callbacks.on_body != NULL &&
-        p->callbacks.on_body(p->context, body, take) != OH_OK) {
-        return fail(p, OH_ABORTED, p->bytes_consumed);
+    if (parser->callbacks.on_body != NULL &&
+        parser->callbacks.on_body(parser->context, body, take) != OH_OK) {
+        return fail(parser, OH_ABORTED, parser->bytes_consumed);
     }
 
-    if (p->body_remaining != 0) {
+    if (parser->body_remaining != 0) {
         return OH_OK;
     }
     if (state == OH_STATE_FIXED_BODY) {
-        if (p->callbacks.on_message_complete(p->context) != OH_OK) {
-            return fail(p, OH_ABORTED, p->bytes_consumed);
+        if (parser->callbacks.on_message_complete(parser->context) != OH_OK) {
+            return fail(parser, OH_ABORTED, parser->bytes_consumed);
         }
-        p->state = OH_STATE_COMPLETE;
+        parser->state = OH_STATE_COMPLETE;
     } else {
-        p->state = OH_STATE_CHUNK_DATA_CRLF;
+        parser->state = OH_STATE_CHUNK_DATA_CRLF;
     }
-    p->line_len = 0;
-    p->line_cr = 0;
+    parser->line_len = 0;
+    parser->line_cr = 0;
     return OH_OK;
 }
 
@@ -620,37 +627,38 @@ static enum oh_status consume_body(struct oh_parser *p,
  * The empty line that ends the header or trailer section. Headers move to the
  * body framing the message selected; trailers complete the message.
  */
-static enum oh_status finish_section(struct oh_parser *p, int trailer,
+static enum oh_status finish_section(struct oh_parser *parser, int trailer,
                                      size_t *index)
 {
-    consume_crlf(p, index);
+    consume_crlf(parser, index);
     if (trailer) {
-        if (p->callbacks.on_message_complete(p->context) != OH_OK) {
-            return fail(p, OH_ABORTED, p->bytes_consumed);
+        if (parser->callbacks.on_message_complete(parser->context) != OH_OK) {
+            return fail(parser, OH_ABORTED, parser->bytes_consumed);
         }
-        p->state = OH_STATE_COMPLETE;
-        p->line_len = 0;
+        parser->state = OH_STATE_COMPLETE;
+        parser->line_len = 0;
         return OH_OK;
     }
-    if (p->callbacks.on_headers_complete(p->context, p->content_length,
-                                         p->chunked) != OH_OK) {
-        return fail(p, OH_ABORTED, p->bytes_consumed);
+    if (parser->callbacks.on_headers_complete(parser->context,
+                                              parser->content_length,
+                                              parser->chunked) != OH_OK) {
+        return fail(parser, OH_ABORTED, parser->bytes_consumed);
     }
-    if (p->chunked) {
-        p->chunk_size = 0;
-        p->chunk_has_digit = 0;
-        p->line_start = p->bytes_consumed;
-        p->state = OH_STATE_CHUNK_SIZE;
-    } else if (p->content_length > 0) {
-        p->body_remaining = p->content_length;
-        p->state = OH_STATE_FIXED_BODY;
+    if (parser->chunked) {
+        parser->chunk_size = 0;
+        parser->chunk_has_digit = 0;
+        parser->line_start = parser->bytes_consumed;
+        parser->state = OH_STATE_CHUNK_SIZE;
+    } else if (parser->content_length > 0) {
+        parser->body_remaining = parser->content_length;
+        parser->state = OH_STATE_FIXED_BODY;
     } else {
-        if (p->callbacks.on_message_complete(p->context) != OH_OK) {
-            return fail(p, OH_ABORTED, p->bytes_consumed);
+        if (parser->callbacks.on_message_complete(parser->context) != OH_OK) {
+            return fail(parser, OH_ABORTED, parser->bytes_consumed);
         }
-        p->state = OH_STATE_COMPLETE;
+        parser->state = OH_STATE_COMPLETE;
     }
-    p->line_len = 0;
+    parser->line_len = 0;
     return OH_OK;
 }
 
@@ -659,95 +667,99 @@ static enum oh_status finish_section(struct oh_parser *p, int trailer,
  * other byte is a bare CR. Header and trailer lines share one tail, selected
  * by the trailer flag.
  */
-static enum oh_status complete_line(struct oh_parser *p, unsigned char c,
+static enum oh_status complete_line(struct oh_parser *parser, unsigned char c,
                                     size_t *index)
 {
     if (c != '\n') {
         /* A bare CR is the offending byte. */
-        return fail(p, OH_SYNTAX_ERROR, p->cr_offset);
+        return fail(parser, OH_SYNTAX_ERROR, parser->cr_offset);
     }
-    switch (p->state) {
+    switch (parser->state) {
     case OH_STATE_REQUEST_LINE: {
-        if (p->request_part != OH_REQ_VERSION || p->version_pos != 8) {
-            return fail(p, OH_SYNTAX_ERROR, p->cr_offset);
+        if (parser->request_part != OH_REQ_VERSION ||
+            parser->version_pos != 8) {
+            return fail(parser, OH_SYNTAX_ERROR, parser->cr_offset);
         }
-        consume_crlf(p, index);
-        const char *method = p->line;
-        const char *target = p->line + p->method_len + 1;
-        const char *version = p->line + p->method_len + 1 + p->target_len + 1;
-        if (p->callbacks.on_request(p->context, method, p->method_len, target,
-                                    p->target_len, version, 8) != OH_OK) {
-            return fail(p, OH_ABORTED, p->bytes_consumed);
+        consume_crlf(parser, index);
+        const char *method = parser->line;
+        const char *target = parser->line + parser->method_len + 1;
+        const char *version =
+            parser->line + parser->method_len + 1 + parser->target_len + 1;
+        if (parser->callbacks.on_request(
+                parser->context, method, parser->method_len, target,
+                parser->target_len, version, 8) != OH_OK) {
+            return fail(parser, OH_ABORTED, parser->bytes_consumed);
         }
-        p->state = OH_STATE_HEADERS;
-        p->line_len = 0;
-        p->has_colon = 0;
-        p->header_name_len = 0;
+        parser->state = OH_STATE_HEADERS;
+        parser->line_len = 0;
+        parser->has_colon = 0;
+        parser->header_name_len = 0;
         return OH_OK;
     }
     case OH_STATE_HEADERS:
     case OH_STATE_TRAILERS: {
-        int trailer = p->state == OH_STATE_TRAILERS;
+        int trailer = parser->state == OH_STATE_TRAILERS;
         uint32_t value_start;
         uint32_t value_end;
         enum oh_status status;
 
-        if (p->line_len == 0) {
-            return finish_section(p, trailer, index);
+        if (parser->line_len == 0) {
+            return finish_section(parser, trailer, index);
         }
-        status = finish_header_line(p, trailer, &value_start, &value_end);
+        status = finish_header_line(parser, trailer, &value_start, &value_end);
         if (status != OH_OK) {
             return status;
         }
-        consume_crlf(p, index);
-        p->header_count++;
-        oh_header_fn callback =
-            trailer ? p->callbacks.on_trailer : p->callbacks.on_header;
+        consume_crlf(parser, index);
+        parser->header_count++;
+        oh_header_fn callback = trailer ? parser->callbacks.on_trailer
+                                        : parser->callbacks.on_header;
         if (callback != NULL &&
-            callback(p->context, p->line, p->header_name_len,
-                     p->line + value_start,
+            callback(parser->context, parser->line, parser->header_name_len,
+                     parser->line + value_start,
                      (size_t)(value_end - value_start)) != OH_OK) {
-            return fail(p, OH_ABORTED, p->bytes_consumed);
+            return fail(parser, OH_ABORTED, parser->bytes_consumed);
         }
-        p->line_len = 0;
-        p->has_colon = 0;
-        p->header_name_len = 0;
+        parser->line_len = 0;
+        parser->has_colon = 0;
+        parser->header_name_len = 0;
         return OH_OK;
     }
     case OH_STATE_CHUNK_SIZE: {
-        if (!p->chunk_has_digit) {
-            return fail(p, OH_SYNTAX_ERROR, p->cr_offset);
+        if (!parser->chunk_has_digit) {
+            return fail(parser, OH_SYNTAX_ERROR, parser->cr_offset);
         }
-        if (p->total_body_bytes > p->options.max_body_bytes ||
-            p->chunk_size > p->options.max_body_bytes - p->total_body_bytes) {
-            return fail(p, OH_LIMIT_EXCEEDED, p->line_start);
+        if (parser->total_body_bytes > parser->options.max_body_bytes ||
+            parser->chunk_size >
+                parser->options.max_body_bytes - parser->total_body_bytes) {
+            return fail(parser, OH_LIMIT_EXCEEDED, parser->line_start);
         }
-        if (p->chunk_size == 0) {
-            consume_crlf(p, index);
-            p->state = OH_STATE_TRAILERS;
-            p->line_len = 0;
-            p->has_colon = 0;
-            p->header_name_len = 0;
+        if (parser->chunk_size == 0) {
+            consume_crlf(parser, index);
+            parser->state = OH_STATE_TRAILERS;
+            parser->line_len = 0;
+            parser->has_colon = 0;
+            parser->header_name_len = 0;
         } else {
-            p->total_body_bytes += p->chunk_size;
-            p->body_remaining = p->chunk_size;
-            consume_crlf(p, index);
-            p->state = OH_STATE_CHUNK_DATA;
-            p->line_len = 0;
+            parser->total_body_bytes += parser->chunk_size;
+            parser->body_remaining = parser->chunk_size;
+            consume_crlf(parser, index);
+            parser->state = OH_STATE_CHUNK_DATA;
+            parser->line_len = 0;
         }
         return OH_OK;
     }
     case OH_STATE_CHUNK_DATA_CRLF: {
-        consume_crlf(p, index);
-        p->chunk_size = 0;
-        p->chunk_has_digit = 0;
-        p->line_start = p->bytes_consumed;
-        p->state = OH_STATE_CHUNK_SIZE;
-        p->line_len = 0;
+        consume_crlf(parser, index);
+        parser->chunk_size = 0;
+        parser->chunk_has_digit = 0;
+        parser->line_start = parser->bytes_consumed;
+        parser->state = OH_STATE_CHUNK_SIZE;
+        parser->line_len = 0;
         return OH_OK;
     }
     default:
-        return fail(p, OH_SYNTAX_ERROR, p->bytes_consumed);
+        return fail(parser, OH_SYNTAX_ERROR, parser->bytes_consumed);
     }
 }
 
