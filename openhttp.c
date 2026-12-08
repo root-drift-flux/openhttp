@@ -308,8 +308,9 @@ static enum oh_status process_header_byte(struct oh_parser *p, unsigned char c)
 }
 
 /*
- * The chunk-size line uses line_len as its byte count, which is zero at the
- * start of every chunk-size line. CR and LF are not counted, like header lines.
+ * Chunk-size lines count against max_header_line like header lines, but their
+ * digits are never stored: line_len counts the bytes before the CR and
+ * restarts at every chunk-size line.
  */
 static enum oh_status process_chunk_size_byte(struct oh_parser *p,
                                               unsigned char c)
@@ -444,12 +445,9 @@ static enum oh_status finish_header_line(struct oh_parser *p, int trailer,
 }
 
 /*
- * The CR was already counted when it arrived, so accepting the LF only
- * advances the counter by one. The caller has checked that the byte is LF.
- */
-/*
- * Cannot fail: feed() rejects input whose length would push bytes_consumed past
- * UINT64_MAX before processing any byte, so this increment cannot overflow.
+ * The CR was counted when it arrived, and feed() has checked both that this
+ * byte is the LF and that the counter cannot pass UINT64_MAX, so this only
+ * advances the counter by one and cannot overflow.
  */
 static void consume_crlf(struct oh_parser *p, size_t *index)
 {
@@ -804,7 +802,8 @@ enum oh_status oh_parser_feed(struct oh_parser *parser, const void *data,
         }
 
         if (c == '\r') {
-            /* The CR is counted now; the LF is counted when it arrives. */
+            /* Counting the CR now keeps bytes_consumed exact when feed ends
+             * before the LF arrives. */
             parser->line_cr = 1;
             parser->cr_offset = parser->bytes_consumed;
             parser->bytes_consumed++;
