@@ -160,9 +160,6 @@ static struct run_result run_parser(const struct oh_options *options,
         if (i < cut_count && cuts[i] < piece) {
             piece = cuts[i];
         }
-        if (piece == 0) {
-            continue;
-        }
         result.feed_status = oh_parser_feed(parser, data + pos, piece);
         pos += piece;
         if (result.feed_status != OH_OK) {
