@@ -12,27 +12,27 @@ extern "C" {
 struct oh_parser;
 
 enum oh_status {
-    OH_OK = 0,
-    OH_INCOMPLETE = 1,
-    OH_INVALID_ARGUMENT = -1,
-    OH_OUT_OF_MEMORY = -2,
-    OH_SYNTAX_ERROR = -3,
-    OH_LIMIT_EXCEEDED = -4,
-    OH_ABORTED = -5
+	OH_OK = 0,
+	OH_INCOMPLETE = 1,
+	OH_INVALID_ARGUMENT = -1,
+	OH_OUT_OF_MEMORY = -2,
+	OH_SYNTAX_ERROR = -3,
+	OH_LIMIT_EXCEEDED = -4,
+	OH_ABORTED = -5
 };
 
 struct oh_error {
-    enum oh_status code;
-    uint64_t offset; /* Zero-based absolute input stream byte offset. */
+	enum oh_status code;
+	uint64_t offset; /* Zero-based absolute input stream byte offset. */
 };
 
 struct oh_options {
-    uint32_t max_request_line; /* Bytes excluding CRLF; 0 = default. */
-    /* Header, trailer and chunk-size lines, bytes excluding CRLF. */
-    uint32_t max_header_line;        /* 0 = default. */
-    uint32_t max_header_count;       /* Headers and trailers; 0 = default. */
-    uint64_t max_total_header_bytes; /* Bytes; 0 = default. */
-    uint64_t max_body_bytes;         /* 0 = default; UINT64_MAX = unlimited. */
+	uint32_t max_request_line; /* Bytes excluding CRLF; 0 = default. */
+	/* Header, trailer and chunk-size lines, bytes excluding CRLF. */
+	uint32_t max_header_line;  /* 0 = default. */
+	uint32_t max_header_count; /* Headers and trailers; 0 = default. */
+	uint64_t max_total_header_bytes; /* Bytes; 0 = default. */
+	uint64_t max_body_bytes; /* 0 = default; UINT64_MAX = unlimited. */
 };
 
 /*
@@ -40,32 +40,38 @@ struct oh_options {
  * not NUL-terminated and lengths are exact. Returning OH_OK continues;
  * returning any other value is treated as OH_ABORTED.
  */
-typedef enum oh_status (*oh_request_fn)(void *context, const char *method,
-                                        size_t method_len, const char *target,
-                                        size_t target_len, const char *version,
-                                        size_t version_len);
+typedef enum oh_status (*oh_request_fn)(void *context,
+					const char *method,
+					size_t method_len,
+					const char *target,
+					size_t target_len,
+					const char *version,
+					size_t version_len);
 
-typedef enum oh_status (*oh_header_fn)(void *context, const char *name,
-                                       size_t name_len, const char *value,
-                                       size_t value_len);
+typedef enum oh_status (*oh_header_fn)(void *context,
+				       const char *name,
+				       size_t name_len,
+				       const char *value,
+				       size_t value_len);
 
 typedef enum oh_status (*oh_headers_complete_fn)(void *context,
-                                                 uint64_t content_length,
-                                                 int chunked);
+						 uint64_t content_length,
+						 int chunked);
 
-typedef enum oh_status (*oh_body_fn)(void *context, const char *data,
-                                     size_t len);
+typedef enum oh_status (*oh_body_fn)(void *context,
+				     const char *data,
+				     size_t len);
 
 typedef enum oh_status (*oh_message_complete_fn)(void *context);
 
 struct oh_callbacks {
-    oh_request_fn on_request;                   /* Required. */
-    oh_header_fn on_header;                     /* Optional. */
-    oh_headers_complete_fn on_headers_complete; /* Required. */
-    oh_body_fn on_body;                         /* Optional. */
-    oh_message_complete_fn on_message_complete; /* Required. */
-    oh_header_fn on_trailer;                    /* Optional. */
-    void *context; /* Used when the create context argument is NULL. */
+	oh_request_fn on_request;		    /* Required. */
+	oh_header_fn on_header;			    /* Optional. */
+	oh_headers_complete_fn on_headers_complete; /* Required. */
+	oh_body_fn on_body;			    /* Optional. */
+	oh_message_complete_fn on_message_complete; /* Required. */
+	oh_header_fn on_trailer;		    /* Optional. */
+	void *context; /* Used when the create context argument is NULL. */
 };
 
 /*
@@ -97,9 +103,10 @@ const char *oh_status_string(enum oh_status status);
  * is the context argument when non-NULL, otherwise callbacks->context.
  */
 enum oh_status oh_parser_create(const struct oh_options *options,
-                                const struct oh_callbacks *callbacks,
-                                void *context, struct oh_parser **out_parser,
-                                struct oh_error *out_error);
+				const struct oh_callbacks *callbacks,
+				void *context,
+				struct oh_parser **out_parser,
+				struct oh_error *out_error);
 
 /*
  * Frees the parser. Passing NULL is allowed. Must not be called from inside a
@@ -121,8 +128,8 @@ void oh_parser_destroy(struct oh_parser *parser);
  * a callback is a use after free, because the parser is still running when the
  * callback returns.
  */
-enum oh_status oh_parser_feed(struct oh_parser *parser, const void *data,
-                              size_t size);
+enum oh_status
+oh_parser_feed(struct oh_parser *parser, const void *data, size_t size);
 
 /*
  * Returns OH_OK when between messages, OH_INCOMPLETE when a message or line is
@@ -144,7 +151,7 @@ void oh_parser_reset(struct oh_parser *parser);
  * receives OH_OK and the bytes consumed so far.
  */
 enum oh_status oh_parser_error(const struct oh_parser *parser,
-                               struct oh_error *out_error);
+			       struct oh_error *out_error);
 
 /* Returns the bytes consumed so far, or 0 when parser is NULL. */
 uint64_t oh_parser_bytes_consumed(const struct oh_parser *parser);
