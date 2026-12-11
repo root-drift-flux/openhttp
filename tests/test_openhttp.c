@@ -19,16 +19,13 @@ static void put_bytes(void *dst, const char *src, size_t n)
 		out[i] = (unsigned char)src[i];
 }
 
-#define REQUIRE(condition)                                     \
-	do {                                                   \
-		if (!(condition)) {                            \
-			fprintf(stderr,                        \
-				"check failed: %s at %s:%d\n", \
-				#condition,                    \
-				__FILE__,                      \
-				__LINE__);                     \
-			abort();                               \
-		}                                              \
+#define REQUIRE(condition)                                             \
+	do {                                                           \
+		if (!(condition)) {                                    \
+			fprintf(stderr, "check failed: %s at %s:%d\n", \
+				#condition, __FILE__, __LINE__);       \
+			abort();                                       \
+		}                                                      \
 	} while (0)
 
 enum event_kind {
@@ -128,10 +125,8 @@ static struct capture_event *add_event(struct capture *cap,
 	return event;
 }
 
-static void set_event_part(struct capture_event *event,
-			   int index,
-			   const char *data,
-			   size_t len)
+static void set_event_part(struct capture_event *event, int index,
+			   const char *data, size_t len)
 {
 	REQUIRE(index >= 0 && index < 3);
 	if (len == 0) {
@@ -163,8 +158,8 @@ static void append_body(struct capture *cap, const char *data, size_t len)
 
 /* True when the captured body begins with the expected bytes. A NULL body or a
  * body shorter than len is a mismatch, never a read. */
-static int
-body_starts_with(const struct capture *cap, const char *expected, size_t len)
+static int body_starts_with(const struct capture *cap, const char *expected,
+			    size_t len)
 {
 	return cap->body != NULL && cap->body_len >= len &&
 	       memcmp(cap->body, expected, len) == 0;
@@ -188,12 +183,9 @@ static enum oh_status check_callback_abort(struct capture *cap)
 	return OH_OK;
 }
 
-static enum oh_status cap_on_request(void *context,
-				     const char *method,
-				     size_t method_len,
-				     const char *target,
-				     size_t target_len,
-				     const char *version,
+static enum oh_status cap_on_request(void *context, const char *method,
+				     size_t method_len, const char *target,
+				     size_t target_len, const char *version,
 				     size_t version_len)
 {
 	struct capture *cap = context;
@@ -209,10 +201,8 @@ static enum oh_status cap_on_request(void *context,
 	return check_callback_abort(cap);
 }
 
-static enum oh_status cap_on_header(void *context,
-				    const char *name,
-				    size_t name_len,
-				    const char *value,
+static enum oh_status cap_on_header(void *context, const char *name,
+				    size_t name_len, const char *value,
 				    size_t value_len)
 {
 	struct capture *cap = context;
@@ -260,10 +250,8 @@ static enum oh_status cap_on_message_complete(void *context)
 	return check_callback_abort(cap);
 }
 
-static enum oh_status cap_on_trailer(void *context,
-				     const char *name,
-				     size_t name_len,
-				     const char *value,
+static enum oh_status cap_on_trailer(void *context, const char *name,
+				     size_t name_len, const char *value,
 				     size_t value_len)
 {
 	struct capture *cap = context;
@@ -358,10 +346,8 @@ static int captures_equal(const struct capture *a, const struct capture *b)
 	}
 }
 
-static void expect_part(const struct capture_event *event,
-			int index,
-			const char *expected,
-			size_t expected_len)
+static void expect_part(const struct capture_event *event, int index,
+			const char *expected, size_t expected_len)
 {
 	REQUIRE(event->lens[index] == expected_len);
 	if (expected_len != 0) {
@@ -372,10 +358,8 @@ static void expect_part(const struct capture_event *event,
 	}
 }
 
-static void expect_request_event(const struct capture *cap,
-				 size_t index,
-				 const char *method,
-				 const char *target,
+static void expect_request_event(const struct capture *cap, size_t index,
+				 const char *method, const char *target,
 				 const char *version)
 {
 	REQUIRE(index < cap->count);
@@ -386,12 +370,9 @@ static void expect_request_event(const struct capture *cap,
 	expect_part(event, 2, version, strlen(version));
 }
 
-static void expect_slice_event(const struct capture *cap,
-			       size_t index,
-			       enum event_kind kind,
-			       const char *name,
-			       size_t name_len,
-			       const char *value,
+static void expect_slice_event(const struct capture *cap, size_t index,
+			       enum event_kind kind, const char *name,
+			       size_t name_len, const char *value,
 			       size_t value_len)
 {
 	REQUIRE(index < cap->count);
@@ -401,12 +382,9 @@ static void expect_slice_event(const struct capture *cap,
 	expect_part(event, 1, value, value_len);
 }
 
-static void expect_error_run(const char *name,
-			     const struct oh_options *options,
-			     const char *data,
-			     size_t len,
-			     enum oh_status expected,
-			     uint64_t expected_offset)
+static void expect_error_run(const char *name, const struct oh_options *options,
+			     const char *data, size_t len,
+			     enum oh_status expected, uint64_t expected_offset)
 {
 	(void)name;
 	struct capture cap;
@@ -422,10 +400,7 @@ static void expect_error_run(const char *name,
 		fprintf(stderr,
 			"unexpected error for %s: code %d offset %" PRIu64
 			" expected %d offset %" PRIu64 "\n",
-			name,
-			(int)error.code,
-			error.offset,
-			(int)expected,
+			name, (int)error.code, error.offset, (int)expected,
 			expected_offset);
 	}
 	REQUIRE(error.code == expected);
@@ -441,11 +416,8 @@ static void expect_error_run(const char *name,
 	capture_destroy(&cap);
 }
 
-static void expect_ok_run(const char *name,
-			  const struct oh_options *options,
-			  const char *data,
-			  size_t len,
-			  struct capture *out_cap)
+static void expect_ok_run(const char *name, const struct oh_options *options,
+			  const char *data, size_t len, struct capture *out_cap)
 {
 	struct capture local;
 	struct capture *cap = out_cap != NULL ? out_cap : &local;
@@ -454,9 +426,7 @@ static void expect_ok_run(const char *name,
 	struct oh_parser *parser = create_with_capture(options, cap);
 	enum oh_status status = oh_parser_feed(parser, data, len);
 	if (status != OH_OK) {
-		fprintf(stderr,
-			"unexpected feed error for %s: %d\n",
-			name,
+		fprintf(stderr, "unexpected feed error for %s: %d\n", name,
 			(int)status);
 	}
 	REQUIRE(status == OH_OK);
@@ -536,8 +506,8 @@ static void test_valid_grammar(void)
 	expect_slice_event(&cap, 4, EV_HEADER, "X-Mixed-Case", 12, "MiXeD", 5);
 	expect_slice_event(&cap, 5, EV_HEADER, "X-Colons", 8, "::", 2);
 	expect_slice_event(&cap, 6, EV_HEADER, "X-Only-OWS", 10, "", 0);
-	expect_slice_event(
-		&cap, 7, EV_HEADER, "X-Obs", 5, "\x80\xff\xc3\xa9", 4);
+	expect_slice_event(&cap, 7, EV_HEADER, "X-Obs", 5, "\x80\xff\xc3\xa9",
+			   4);
 	REQUIRE(cap.events[8].kind == EV_HEADERS_COMPLETE);
 	REQUIRE(cap.events[9].kind == EV_MESSAGE_COMPLETE);
 	capture_clear(&cap);
@@ -556,8 +526,8 @@ static void test_valid_grammar(void)
 		target[target_len++] = (char)c;
 	target[target_len] = '\0';
 	char line[512];
-	int written = snprintf(
-		line, sizeof(line), "%s %s HTTP/1.1\r\n\r\n", method, target);
+	int written = snprintf(line, sizeof(line), "%s %s HTTP/1.1\r\n\r\n",
+			       method, target);
 	REQUIRE(written > 0 && (size_t)written < sizeof(line));
 	expect_ok_run("tchar-variants", NULL, line, (size_t)written, &cap);
 	REQUIRE(cap.count == 3);
@@ -566,8 +536,8 @@ static void test_valid_grammar(void)
 
 	static const char zero_length[] =
 		"POST /z HTTP/1.1\r\nContent-Length: 0\r\n\r\n";
-	expect_ok_run(
-		"cl-zero", NULL, zero_length, sizeof(zero_length) - 1, &cap);
+	expect_ok_run("cl-zero", NULL, zero_length, sizeof(zero_length) - 1,
+		      &cap);
 	REQUIRE(cap.count == 4);
 	expect_request_event(&cap, 0, "POST", "/z", "HTTP/1.1");
 	expect_slice_event(&cap, 1, EV_HEADER, "Content-Length", 14, "0", 1);
@@ -581,8 +551,8 @@ static void test_valid_grammar(void)
 		"GET /1 HTTP/1.1\r\nHost: a\r\n\r\n"
 		"GET /2 HTTP/1.1\r\nContent-Length: 3\r\n\r\nabc"
 		"GET /3 HTTP/1.1\r\n\r\n";
-	expect_ok_run(
-		"pipelined", NULL, pipelined, sizeof(pipelined) - 1, &cap);
+	expect_ok_run("pipelined", NULL, pipelined, sizeof(pipelined) - 1,
+		      &cap);
 	REQUIRE(cap.body_len == 3);
 	REQUIRE(body_starts_with(&cap, "abc", 3));
 	size_t event_index = 0;
@@ -594,8 +564,8 @@ static void test_valid_grammar(void)
 	event_index++;
 	REQUIRE(cap.events[event_index++].kind == EV_MESSAGE_COMPLETE);
 	expect_request_event(&cap, event_index++, "GET", "/2", "HTTP/1.1");
-	expect_slice_event(
-		&cap, event_index++, EV_HEADER, "Content-Length", 14, "3", 1);
+	expect_slice_event(&cap, event_index++, EV_HEADER, "Content-Length", 14,
+			   "3", 1);
 	REQUIRE(cap.events[event_index].kind == EV_HEADERS_COMPLETE);
 	REQUIRE(cap.events[event_index].number == 3 &&
 		cap.events[event_index].flag == 0);
@@ -622,22 +592,14 @@ static void test_valid_grammar(void)
 					       "X-Trailer: yes\r\n"
 					       "X-Empty-Trailer:\r\n"
 					       "\r\n";
-	expect_ok_run("chunked-trailers",
-		      NULL,
-		      chunked_trailers,
-		      sizeof(chunked_trailers) - 1,
-		      &cap);
+	expect_ok_run("chunked-trailers", NULL, chunked_trailers,
+		      sizeof(chunked_trailers) - 1, &cap);
 	REQUIRE(cap.body_len == 9);
 	REQUIRE(body_starts_with(&cap, "Wikipedia", 9));
 	event_index = 0;
 	expect_request_event(&cap, event_index++, "POST", "/up", "HTTP/1.1");
-	expect_slice_event(&cap,
-			   event_index++,
-			   EV_HEADER,
-			   "Transfer-Encoding",
-			   17,
-			   "ChUnKeD",
-			   7);
+	expect_slice_event(&cap, event_index++, EV_HEADER, "Transfer-Encoding",
+			   17, "ChUnKeD", 7);
 	REQUIRE(cap.events[event_index].kind == EV_HEADERS_COMPLETE);
 	REQUIRE(cap.events[event_index].number == 0 &&
 		cap.events[event_index].flag == 1);
@@ -650,10 +612,10 @@ static void test_valid_grammar(void)
 		event_index++;
 	}
 	REQUIRE(body_events == 2);
-	expect_slice_event(
-		&cap, event_index++, EV_TRAILER, "X-Trailer", 9, "yes", 3);
-	expect_slice_event(
-		&cap, event_index++, EV_TRAILER, "X-Empty-Trailer", 15, "", 0);
+	expect_slice_event(&cap, event_index++, EV_TRAILER, "X-Trailer", 9,
+			   "yes", 3);
+	expect_slice_event(&cap, event_index++, EV_TRAILER, "X-Empty-Trailer",
+			   15, "", 0);
 	REQUIRE(cap.events[event_index++].kind == EV_MESSAGE_COMPLETE);
 	REQUIRE(event_index == cap.count);
 	capture_clear(&cap);
@@ -661,11 +623,8 @@ static void test_valid_grammar(void)
 	static const char chunked_final[] =
 		"POST / HTTP/1.1\r\nTransfer-Encoding: "
 		"chunked\r\n\r\n0\r\n\r\n";
-	expect_ok_run("chunked-final",
-		      NULL,
-		      chunked_final,
-		      sizeof(chunked_final) - 1,
-		      &cap);
+	expect_ok_run("chunked-final", NULL, chunked_final,
+		      sizeof(chunked_final) - 1, &cap);
 	REQUIRE(cap.body_len == 0);
 	REQUIRE(cap.count == 4);
 	expect_request_event(&cap, 0, "POST", "/", "HTTP/1.1");
@@ -677,11 +636,8 @@ static void test_valid_grammar(void)
 	static const char chunked_zeros[] =
 		"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		"0004\r\ntest\r\n000\r\n\r\n";
-	expect_ok_run("chunked-leading-zeroes",
-		      NULL,
-		      chunked_zeros,
-		      sizeof(chunked_zeros) - 1,
-		      &cap);
+	expect_ok_run("chunked-leading-zeroes", NULL, chunked_zeros,
+		      sizeof(chunked_zeros) - 1, &cap);
 	REQUIRE(cap.body_len == 4);
 	REQUIRE(body_starts_with(&cap, "test", 4));
 	capture_clear(&cap);
@@ -713,10 +669,7 @@ static void test_valid_grammar(void)
 	};
 	parser = NULL;
 	struct oh_error create_error;
-	REQUIRE(oh_parser_create(NULL,
-				 &optional_callbacks,
-				 &cap,
-				 &parser,
+	REQUIRE(oh_parser_create(NULL, &optional_callbacks, &cap, &parser,
 				 &create_error) == OH_OK);
 	REQUIRE(oh_parser_feed(parser, optional, sizeof(optional) - 1) ==
 		OH_OK);
@@ -729,18 +682,17 @@ static void test_valid_grammar(void)
 	oh_parser_destroy(parser);
 	capture_clear(&cap);
 
-	/* Trailer callback is optional: trailers are validated and discarded. */
+	/* Trailer callback is optional: trailers are validated and discarded.
+	 */
 	static const char discarded_trailer[] =
 		"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		"1\r\nx\r\n0\r\nX-T: y\r\n\r\n";
 	struct oh_callbacks no_trailer = capture_callbacks();
 	no_trailer.on_trailer = NULL;
 	parser = NULL;
-	REQUIRE(oh_parser_create(
-			NULL, &no_trailer, &cap, &parser, &create_error) ==
-		OH_OK);
-	REQUIRE(oh_parser_feed(parser,
-			       discarded_trailer,
+	REQUIRE(oh_parser_create(NULL, &no_trailer, &cap, &parser,
+				 &create_error) == OH_OK);
+	REQUIRE(oh_parser_feed(parser, discarded_trailer,
 			       sizeof(discarded_trailer) - 1) == OH_OK);
 	REQUIRE(oh_parser_finish(parser) == OH_OK);
 	REQUIRE(cap.body_len == 1 && cap.body[0] == 'x');
@@ -759,131 +711,64 @@ static void test_invalid_grammar(void)
 	static const char *name;
 	(void)name;
 
-#define EXPECT_ERR(label, options, data, expected, offset) \
-	expect_error_run(                                  \
-		label, options, data, sizeof(data) - 1, expected, offset)
+#define EXPECT_ERR(label, options, data, expected, offset)                 \
+	expect_error_run(label, options, data, sizeof(data) - 1, expected, \
+			 offset)
 
-	EXPECT_ERR("leading-space",
-		   NULL,
-		   " GET / HTTP/1.1\r\n\r\n",
-		   OH_SYNTAX_ERROR,
+	EXPECT_ERR("leading-space", NULL, " GET / HTTP/1.1\r\n\r\n",
+		   OH_SYNTAX_ERROR, 0);
+	EXPECT_ERR("empty-method", NULL, " / HTTP/1.1\r\n\r\n", OH_SYNTAX_ERROR,
 		   0);
-	EXPECT_ERR("empty-method",
-		   NULL,
-		   " / HTTP/1.1\r\n\r\n",
-		   OH_SYNTAX_ERROR,
-		   0);
-	EXPECT_ERR("bad-method-char",
-		   NULL,
-		   "GE(T / HTTP/1.1\r\n\r\n",
-		   OH_SYNTAX_ERROR,
-		   2);
-	EXPECT_ERR("double-space",
-		   NULL,
-		   "GET  / HTTP/1.1\r\n\r\n",
-		   OH_SYNTAX_ERROR,
-		   4);
-	EXPECT_ERR("empty-target",
-		   NULL,
-		   "GET  HTTP/1.1\r\n\r\n",
-		   OH_SYNTAX_ERROR,
-		   4);
-	EXPECT_ERR("bad-version",
-		   NULL,
-		   "GET / HTTP/1.0\r\n\r\n",
-		   OH_SYNTAX_ERROR,
-		   13);
-	EXPECT_ERR("lower-version",
-		   NULL,
-		   "GET / http/1.1\r\n\r\n",
-		   OH_SYNTAX_ERROR,
+	EXPECT_ERR("bad-method-char", NULL, "GE(T / HTTP/1.1\r\n\r\n",
+		   OH_SYNTAX_ERROR, 2);
+	EXPECT_ERR("double-space", NULL, "GET  / HTTP/1.1\r\n\r\n",
+		   OH_SYNTAX_ERROR, 4);
+	EXPECT_ERR("empty-target", NULL, "GET  HTTP/1.1\r\n\r\n",
+		   OH_SYNTAX_ERROR, 4);
+	EXPECT_ERR("bad-version", NULL, "GET / HTTP/1.0\r\n\r\n",
+		   OH_SYNTAX_ERROR, 13);
+	EXPECT_ERR("lower-version", NULL, "GET / http/1.1\r\n\r\n",
+		   OH_SYNTAX_ERROR, 6);
+	EXPECT_ERR("extra-space-after-version", NULL, "GET / HTTP/1.1 \r\n\r\n",
+		   OH_SYNTAX_ERROR, 14);
+	EXPECT_ERR("missing-version", NULL, "GET / \r\n\r\n", OH_SYNTAX_ERROR,
 		   6);
-	EXPECT_ERR("extra-space-after-version",
-		   NULL,
-		   "GET / HTTP/1.1 \r\n\r\n",
-		   OH_SYNTAX_ERROR,
-		   14);
-	EXPECT_ERR(
-		"missing-version", NULL, "GET / \r\n\r\n", OH_SYNTAX_ERROR, 6);
 	EXPECT_ERR("lf-only", NULL, "GET / HTTP/1.1\n\n", OH_SYNTAX_ERROR, 14);
-	EXPECT_ERR("bare-cr-request",
-		   NULL,
-		   "GET / HTTP/1.1\rX",
-		   OH_SYNTAX_ERROR,
-		   14);
-	EXPECT_ERR("folded-space",
-		   NULL,
-		   "GET / HTTP/1.1\r\nX: a\r\n b\r\n\r\n",
-		   OH_SYNTAX_ERROR,
-		   22);
-	EXPECT_ERR("folded-tab",
-		   NULL,
-		   "GET / HTTP/1.1\r\nX: a\r\n\tb\r\n\r\n",
-		   OH_SYNTAX_ERROR,
-		   22);
-	EXPECT_ERR("bad-header-name",
-		   NULL,
-		   "GET / HTTP/1.1\r\nBad Name: x\r\n\r\n",
-		   OH_SYNTAX_ERROR,
+	EXPECT_ERR("bare-cr-request", NULL, "GET / HTTP/1.1\rX",
+		   OH_SYNTAX_ERROR, 14);
+	EXPECT_ERR("folded-space", NULL, "GET / HTTP/1.1\r\nX: a\r\n b\r\n\r\n",
+		   OH_SYNTAX_ERROR, 22);
+	EXPECT_ERR("folded-tab", NULL, "GET / HTTP/1.1\r\nX: a\r\n\tb\r\n\r\n",
+		   OH_SYNTAX_ERROR, 22);
+	EXPECT_ERR("bad-header-name", NULL,
+		   "GET / HTTP/1.1\r\nBad Name: x\r\n\r\n", OH_SYNTAX_ERROR,
 		   19);
-	EXPECT_ERR("empty-header-name",
-		   NULL,
-		   "GET / HTTP/1.1\r\n: x\r\n\r\n",
-		   OH_SYNTAX_ERROR,
-		   16);
-	EXPECT_ERR("missing-colon",
-		   NULL,
-		   "GET / HTTP/1.1\r\nNoColon\r\n\r\n",
-		   OH_SYNTAX_ERROR,
-		   23);
-	EXPECT_ERR("bare-cr-header",
-		   NULL,
-		   "GET / HTTP/1.1\r\nX: a\rY\r\n\r\n",
-		   OH_SYNTAX_ERROR,
-		   20);
-	EXPECT_ERR("bare-lf-header",
-		   NULL,
-		   "GET / HTTP/1.1\r\nX: a\n\r\n",
-		   OH_SYNTAX_ERROR,
-		   20);
+	EXPECT_ERR("empty-header-name", NULL, "GET / HTTP/1.1\r\n: x\r\n\r\n",
+		   OH_SYNTAX_ERROR, 16);
+	EXPECT_ERR("missing-colon", NULL, "GET / HTTP/1.1\r\nNoColon\r\n\r\n",
+		   OH_SYNTAX_ERROR, 23);
+	EXPECT_ERR("bare-cr-header", NULL, "GET / HTTP/1.1\r\nX: a\rY\r\n\r\n",
+		   OH_SYNTAX_ERROR, 20);
+	EXPECT_ERR("bare-lf-header", NULL, "GET / HTTP/1.1\r\nX: a\n\r\n",
+		   OH_SYNTAX_ERROR, 20);
 
 	static const char target_nul[] = "GET /\0x HTTP/1.1\r\n\r\n";
-	expect_error_run("target-nul",
-			 NULL,
-			 target_nul,
-			 sizeof(target_nul) - 1,
-			 OH_SYNTAX_ERROR,
-			 5);
+	expect_error_run("target-nul", NULL, target_nul, sizeof(target_nul) - 1,
+			 OH_SYNTAX_ERROR, 5);
 	static const char target_del[] = "GET /\x7fx HTTP/1.1\r\n\r\n";
-	expect_error_run("target-del",
-			 NULL,
-			 target_del,
-			 sizeof(target_del) - 1,
-			 OH_SYNTAX_ERROR,
-			 5);
+	expect_error_run("target-del", NULL, target_del, sizeof(target_del) - 1,
+			 OH_SYNTAX_ERROR, 5);
 	static const char value_nul[] = "GET / HTTP/1.1\r\nX: a\0b\r\n\r\n";
-	expect_error_run("value-nul",
-			 NULL,
-			 value_nul,
-			 sizeof(value_nul) - 1,
-			 OH_SYNTAX_ERROR,
-			 20);
+	expect_error_run("value-nul", NULL, value_nul, sizeof(value_nul) - 1,
+			 OH_SYNTAX_ERROR, 20);
 	static const char value_del[] = "GET / HTTP/1.1\r\nX: a\x7f"
 					"b\r\n\r\n";
-	expect_error_run("value-del",
-			 NULL,
-			 value_del,
-			 sizeof(value_del) - 1,
-			 OH_SYNTAX_ERROR,
-			 20);
+	expect_error_run("value-del", NULL, value_del, sizeof(value_del) - 1,
+			 OH_SYNTAX_ERROR, 20);
 	static const char value_ctl[] = "GET / HTTP/1.1\r\nX: a\x01"
 					"b\r\n\r\n";
-	expect_error_run("value-ctl",
-			 NULL,
-			 value_ctl,
-			 sizeof(value_ctl) - 1,
-			 OH_SYNTAX_ERROR,
-			 20);
+	expect_error_run("value-ctl", NULL, value_ctl, sizeof(value_ctl) - 1,
+			 OH_SYNTAX_ERROR, 20);
 
 	static const char duplicate_cl[] = "POST / HTTP/1.1\r\n"
 					   "Content-Length: 1\r\n"
@@ -964,10 +849,7 @@ static void test_invalid_grammar(void)
 	EXPECT_ERR("chunk-overflow", NULL, chunk_overflow, OH_SYNTAX_ERROR, 63);
 	static const char chunk_empty_line[] =
 		"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n\r\n";
-	EXPECT_ERR("chunk-empty-line",
-		   NULL,
-		   chunk_empty_line,
-		   OH_SYNTAX_ERROR,
+	EXPECT_ERR("chunk-empty-line", NULL, chunk_empty_line, OH_SYNTAX_ERROR,
 		   47);
 	static const char chunk_bare_lf[] =
 		"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
@@ -976,11 +858,8 @@ static void test_invalid_grammar(void)
 	static const char chunk_missing_crlf[] =
 		"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		"1\r\nAX";
-	EXPECT_ERR("chunk-missing-crlf",
-		   NULL,
-		   chunk_missing_crlf,
-		   OH_SYNTAX_ERROR,
-		   51);
+	EXPECT_ERR("chunk-missing-crlf", NULL, chunk_missing_crlf,
+		   OH_SYNTAX_ERROR, 51);
 	static const char chunk_bare_cr[] =
 		"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		"1\r\nA\rX";
@@ -988,19 +867,13 @@ static void test_invalid_grammar(void)
 	static const char chunk_bare_lf_data[] =
 		"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		"1\r\nA\n";
-	EXPECT_ERR("chunk-bare-lf-data",
-		   NULL,
-		   chunk_bare_lf_data,
-		   OH_SYNTAX_ERROR,
-		   51);
+	EXPECT_ERR("chunk-bare-lf-data", NULL, chunk_bare_lf_data,
+		   OH_SYNTAX_ERROR, 51);
 
 	static const char bad_trailer_name[] =
 		"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		"0\r\nBad Name: x\r\n\r\n";
-	EXPECT_ERR("bad-trailer-name",
-		   NULL,
-		   bad_trailer_name,
-		   OH_SYNTAX_ERROR,
+	EXPECT_ERR("bad-trailer-name", NULL, bad_trailer_name, OH_SYNTAX_ERROR,
 		   53);
 	static const char trailer_cl[] =
 		"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
@@ -1017,11 +890,8 @@ static void test_invalid_grammar(void)
 	static const char trailer_missing_colon[] =
 		"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		"0\r\nBadTrailer\r\n\r\n";
-	EXPECT_ERR("trailer-missing-colon",
-		   NULL,
-		   trailer_missing_colon,
-		   OH_SYNTAX_ERROR,
-		   60);
+	EXPECT_ERR("trailer-missing-colon", NULL, trailer_missing_colon,
+		   OH_SYNTAX_ERROR, 60);
 
 	static const char short_body[] =
 		"POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\nabc";
@@ -1029,8 +899,7 @@ static void test_invalid_grammar(void)
 		struct capture cap;
 		capture_init(&cap);
 		struct oh_parser *parser = create_with_capture(NULL, &cap);
-		REQUIRE(oh_parser_feed(parser,
-				       short_body,
+		REQUIRE(oh_parser_feed(parser, short_body,
 				       sizeof(short_body) - 1) == OH_OK);
 		REQUIRE(oh_parser_finish(parser) == OH_INCOMPLETE);
 		struct oh_error error;
@@ -1053,8 +922,7 @@ static void test_invalid_grammar(void)
 		struct capture cap;
 		capture_init(&cap);
 		struct oh_parser *parser = create_with_capture(NULL, &cap);
-		REQUIRE(oh_parser_feed(parser,
-				       long_body,
+		REQUIRE(oh_parser_feed(parser, long_body,
 				       sizeof(long_body) - 1) == OH_OK);
 		REQUIRE(oh_parser_finish(parser) == OH_INCOMPLETE);
 		REQUIRE(cap.body_len == 3);
@@ -1072,12 +940,10 @@ static void test_invalid_grammar(void)
 		"POST / HTTP/1.1\r\nContent-Length: 3\r\n\r\nabc\x01";
 	{
 		struct oh_options options = {0};
-		expect_error_run("long-body-bad-next",
-				 &options,
-				 long_body_bad_next,
-				 sizeof(long_body_bad_next) - 1,
-				 OH_SYNTAX_ERROR,
-				 sizeof(long_body_bad_next) - 2);
+		expect_error_run(
+			"long-body-bad-next", &options, long_body_bad_next,
+			sizeof(long_body_bad_next) - 1, OH_SYNTAX_ERROR,
+			sizeof(long_body_bad_next) - 2);
 	}
 
 	/* Errors on each line-ending path. */
@@ -1089,8 +955,8 @@ static void test_invalid_grammar(void)
 		"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		"0\r\nX-T: a\x01"
 		"b\r\n\r\n";
-	EXPECT_ERR(
-		"trailer-value", NULL, bad_trailer_value, OH_SYNTAX_ERROR, 56);
+	EXPECT_ERR("trailer-value", NULL, bad_trailer_value, OH_SYNTAX_ERROR,
+		   56);
 #undef EXPECT_ERR
 }
 
@@ -1102,29 +968,18 @@ static void test_limits_and_boundaries(void)
 		char line[64];
 		/* Target length 19 gives a request line of 32 bytes. */
 		static const char target19[] = "aaaaaaaaaaaaaaaaaaa";
-		int written = snprintf(line,
-				       sizeof(line),
-				       "GET %s HTTP/1.1\r\n\r\n",
-				       target19);
+		int written = snprintf(line, sizeof(line),
+				       "GET %s HTTP/1.1\r\n\r\n", target19);
 		REQUIRE(written == 36);
-		expect_ok_run("request-line-exact",
-			      &options,
-			      line,
-			      (size_t)written,
-			      NULL);
+		expect_ok_run("request-line-exact", &options, line,
+			      (size_t)written, NULL);
 
 		static const char target20[] = "aaaaaaaaaaaaaaaaaaaa";
-		written = snprintf(line,
-				   sizeof(line),
-				   "GET %s HTTP/1.1\r\n\r\n",
-				   target20);
+		written = snprintf(line, sizeof(line),
+				   "GET %s HTTP/1.1\r\n\r\n", target20);
 		REQUIRE(written == 37);
-		expect_error_run("request-line-plus1",
-				 &options,
-				 line,
-				 (size_t)written,
-				 OH_LIMIT_EXCEEDED,
-				 32);
+		expect_error_run("request-line-plus1", &options, line,
+				 (size_t)written, OH_LIMIT_EXCEEDED, 32);
 	}
 
 	/* Default request line limit 8192 and boundary+1. */
@@ -1135,19 +990,15 @@ static void test_limits_and_boundaries(void)
 		memset(line + 4, 'a', TARGET_LEN);
 		put_bytes(line + 4 + TARGET_LEN, " HTTP/1.1\r\n\r\n", 13);
 		size_t len = 4 + TARGET_LEN + 13;
-		expect_ok_run(
-			"default-request-line-exact", NULL, line, len, NULL);
+		expect_ok_run("default-request-line-exact", NULL, line, len,
+			      NULL);
 
 		char *longer = xmalloc((size_t)TARGET_LEN + 33);
 		put_bytes(longer, "GET ", 4);
 		memset(longer + 4, 'a', TARGET_LEN + 1);
 		put_bytes(longer + 4 + TARGET_LEN + 1, " HTTP/1.1\r\n\r\n", 13);
-		expect_error_run("default-request-line-plus1",
-				 NULL,
-				 longer,
-				 len + 1,
-				 OH_LIMIT_EXCEEDED,
-				 8192);
+		expect_error_run("default-request-line-plus1", NULL, longer,
+				 len + 1, OH_LIMIT_EXCEEDED, 8192);
 		free(line);
 		free(longer);
 	}
@@ -1156,25 +1007,16 @@ static void test_limits_and_boundaries(void)
 	{
 		struct oh_options options = {.max_header_line = 8};
 		char data[128];
-		int written = snprintf(data,
-				       sizeof(data),
+		int written = snprintf(data, sizeof(data),
 				       "GET / HTTP/1.1\r\nA: 12345\r\n\r\n");
 		REQUIRE(written > 0);
-		expect_ok_run("header-line-exact",
-			      &options,
-			      data,
-			      (size_t)written,
-			      NULL);
-		written = snprintf(data,
-				   sizeof(data),
+		expect_ok_run("header-line-exact", &options, data,
+			      (size_t)written, NULL);
+		written = snprintf(data, sizeof(data),
 				   "GET / HTTP/1.1\r\nA: 123456\r\n\r\n");
 		REQUIRE(written > 0);
-		expect_error_run("header-line-plus1",
-				 &options,
-				 data,
-				 (size_t)written,
-				 OH_LIMIT_EXCEEDED,
-				 24);
+		expect_error_run("header-line-plus1", &options, data,
+				 (size_t)written, OH_LIMIT_EXCEEDED, 24);
 	}
 
 	/* Default header line limit 8192 and boundary+1. */
@@ -1186,19 +1028,15 @@ static void test_limits_and_boundaries(void)
 		put_bytes(data, "GET / HTTP/1.1\r\nA: ", prefix_len);
 		memset(data + prefix_len, 'v', VALUE_LEN);
 		put_bytes(data + prefix_len + VALUE_LEN, "\r\n\r\n", 4);
-		expect_ok_run(
-			"default-header-line-exact", NULL, data, total, NULL);
+		expect_ok_run("default-header-line-exact", NULL, data, total,
+			      NULL);
 
 		char *longer = xmalloc(total + 1);
 		put_bytes(longer, "GET / HTTP/1.1\r\nA: ", prefix_len);
 		memset(longer + prefix_len, 'v', VALUE_LEN + 1);
 		put_bytes(longer + prefix_len + VALUE_LEN + 1, "\r\n\r\n", 4);
-		expect_error_run("default-header-line-plus1",
-				 NULL,
-				 longer,
-				 total + 1,
-				 OH_LIMIT_EXCEEDED,
-				 16 + 8192);
+		expect_error_run("default-header-line-plus1", NULL, longer,
+				 total + 1, OH_LIMIT_EXCEEDED, 16 + 8192);
 		free(data);
 		free(longer);
 	}
@@ -1208,18 +1046,12 @@ static void test_limits_and_boundaries(void)
 		struct oh_options options = {.max_header_count = 2};
 		static const char two_headers[] =
 			"GET / HTTP/1.1\r\nA: 1\r\nB: 2\r\n\r\n";
-		expect_ok_run("header-count-exact",
-			      &options,
-			      two_headers,
-			      sizeof(two_headers) - 1,
-			      NULL);
+		expect_ok_run("header-count-exact", &options, two_headers,
+			      sizeof(two_headers) - 1, NULL);
 		static const char three_headers[] =
 			"GET / HTTP/1.1\r\nA: 1\r\nB: 2\r\nC: 3\r\n\r\n";
-		expect_error_run("header-count-plus1",
-				 &options,
-				 three_headers,
-				 sizeof(three_headers) - 1,
-				 OH_LIMIT_EXCEEDED,
+		expect_error_run("header-count-plus1", &options, three_headers,
+				 sizeof(three_headers) - 1, OH_LIMIT_EXCEEDED,
 				 28);
 
 		struct oh_options options3 = {.max_header_count = 3};
@@ -1227,11 +1059,9 @@ static void test_limits_and_boundaries(void)
 			"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nX-A: "
 			"1\r\n\r\n"
 			"0\r\nX-T: 1\r\n\r\n";
-		expect_ok_run("trailer-count-exact",
-			      &options3,
+		expect_ok_run("trailer-count-exact", &options3,
 			      one_header_one_trailer,
-			      sizeof(one_header_one_trailer) - 1,
-			      NULL);
+			      sizeof(one_header_one_trailer) - 1, NULL);
 
 		static const char two_headers_one_trailer[] =
 			"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nX-A: "
@@ -1239,24 +1069,19 @@ static void test_limits_and_boundaries(void)
 			"X-B: 2\r\n\r\n0\r\nX-T: 1\r\n\r\n";
 		size_t trailer_offset =
 			index_of(two_headers_one_trailer,
-				 sizeof(two_headers_one_trailer) - 1,
-				 "X-T");
-		expect_error_run("trailer-count-plus1",
-				 &options3,
+				 sizeof(two_headers_one_trailer) - 1, "X-T");
+		expect_error_run("trailer-count-plus1", &options3,
 				 two_headers_one_trailer,
 				 sizeof(two_headers_one_trailer) - 1,
-				 OH_LIMIT_EXCEEDED,
-				 trailer_offset);
+				 OH_LIMIT_EXCEEDED, trailer_offset);
 
 		/* Header count resets between pipelined messages. */
 		static const char pipelined_two_each[] =
 			"GET /1 HTTP/1.1\r\nA: 1\r\nB: 2\r\n\r\n"
 			"GET /2 HTTP/1.1\r\nC: 3\r\nD: 4\r\n\r\n";
-		expect_ok_run("pipelined-count-reset",
-			      &options,
+		expect_ok_run("pipelined-count-reset", &options,
 			      pipelined_two_each,
-			      sizeof(pipelined_two_each) - 1,
-			      NULL);
+			      sizeof(pipelined_two_each) - 1, NULL);
 	}
 
 	/* Default header count 100 and boundary+1. */
@@ -1264,25 +1089,21 @@ static void test_limits_and_boundaries(void)
 		enum { DEFAULT_COUNT = 100 };
 		size_t line_len = sizeof("X: 1\r\n") - 1;
 		size_t prefix_len = sizeof("GET / HTTP/1.1\r\n") - 1;
-		/* 100 header lines then the terminating CRLF: 16 + 100 * 6 + 2 bytes.
-         */
+		/* 100 header lines then the terminating CRLF: 16 + 100 * 6 + 2
+		 * bytes.
+		 */
 		size_t count100 =
 			prefix_len + (size_t)DEFAULT_COUNT * line_len + 2;
 		char *data = xmalloc(count100 + line_len);
 		put_bytes(data, "GET / HTTP/1.1\r\n", prefix_len);
 		for (int i = 0; i < DEFAULT_COUNT; i++) {
 			put_bytes(data + prefix_len + (size_t)i * line_len,
-				  "X: 1\r\n",
-				  line_len);
+				  "X: 1\r\n", line_len);
 		}
 		put_bytes(data + prefix_len + (size_t)DEFAULT_COUNT * line_len,
-			  "\r\n",
-			  2);
-		expect_ok_run("default-header-count-exact",
-			      NULL,
-			      data,
-			      count100,
-			      NULL);
+			  "\r\n", 2);
+		expect_ok_run("default-header-count-exact", NULL, data,
+			      count100, NULL);
 
 		/* 101st header line starts at 16 + 100 * 6 = 616. */
 		size_t total = count100 - 2 + line_len;
@@ -1290,12 +1111,8 @@ static void test_limits_and_boundaries(void)
 		put_bytes(data + total - 2, "\r\n", 2);
 		uint64_t expected = (uint64_t)prefix_len + 100 * line_len;
 		REQUIRE(expected == 616);
-		expect_error_run("default-header-count-plus1",
-				 NULL,
-				 data,
-				 total,
-				 OH_LIMIT_EXCEEDED,
-				 expected);
+		expect_error_run("default-header-count-plus1", NULL, data,
+				 total, OH_LIMIT_EXCEEDED, expected);
 		free(data);
 	}
 
@@ -1304,36 +1121,22 @@ static void test_limits_and_boundaries(void)
 		struct oh_options options = {.max_total_header_bytes = 18};
 		static const char exact_total[] =
 			"GET / HTTP/1.1\r\nA: b\r\n\r\n";
-		expect_ok_run("total-bytes-exact",
-			      &options,
-			      exact_total,
-			      sizeof(exact_total) - 1,
-			      NULL);
+		expect_ok_run("total-bytes-exact", &options, exact_total,
+			      sizeof(exact_total) - 1, NULL);
 		static const char over_total[] =
 			"GET / HTTP/1.1\r\nA: bc\r\n\r\n";
-		expect_error_run("total-bytes-plus1",
-				 &options,
-				 over_total,
-				 sizeof(over_total) - 1,
-				 OH_LIMIT_EXCEEDED,
-				 20);
+		expect_error_run("total-bytes-plus1", &options, over_total,
+				 sizeof(over_total) - 1, OH_LIMIT_EXCEEDED, 20);
 
 		/* Total header bytes include raw OWS in header lines. */
 		struct oh_options raw_options = {.max_total_header_bytes = 18};
 		static const char ows_over[] =
 			"GET / HTTP/1.1\r\nX: a \r\n\r\n";
-		expect_error_run("total-bytes-raw-ows",
-				 &raw_options,
-				 ows_over,
-				 sizeof(ows_over) - 1,
-				 OH_LIMIT_EXCEEDED,
-				 20);
+		expect_error_run("total-bytes-raw-ows", &raw_options, ows_over,
+				 sizeof(ows_over) - 1, OH_LIMIT_EXCEEDED, 20);
 		raw_options.max_total_header_bytes = 19;
-		expect_ok_run("total-bytes-raw-ows-exact",
-			      &raw_options,
-			      ows_over,
-			      sizeof(ows_over) - 1,
-			      NULL);
+		expect_ok_run("total-bytes-raw-ows-exact", &raw_options,
+			      ows_over, sizeof(ows_over) - 1, NULL);
 
 		/* Trailers count against total header bytes as well. */
 		static const char trailer_total[] =
@@ -1344,18 +1147,12 @@ static void test_limits_and_boundaries(void)
 		/* Request line 15 + Transfer-Encoding header 26 = 41. */
 		struct oh_options trailer_options = {.max_total_header_bytes =
 							     41 + 4};
-		expect_ok_run("trailer-total-exact",
-			      &trailer_options,
-			      trailer_total,
-			      sizeof(trailer_total) - 1,
-			      NULL);
+		expect_ok_run("trailer-total-exact", &trailer_options,
+			      trailer_total, sizeof(trailer_total) - 1, NULL);
 		trailer_options.max_total_header_bytes = 41 + 3;
-		expect_error_run("trailer-total-plus1",
-				 &trailer_options,
-				 trailer_total,
-				 sizeof(trailer_total) - 1,
-				 OH_LIMIT_EXCEEDED,
-				 trailer_start + 3);
+		expect_error_run("trailer-total-plus1", &trailer_options,
+				 trailer_total, sizeof(trailer_total) - 1,
+				 OH_LIMIT_EXCEEDED, trailer_start + 3);
 	}
 
 	/* Default total header bytes limit 65536 and boundary+1. */
@@ -1386,8 +1183,8 @@ static void test_limits_and_boundaries(void)
 		data[pos++] = '\r';
 		data[pos++] = '\n';
 		REQUIRE(pos == total);
-		expect_ok_run(
-			"default-total-bytes-exact", NULL, data, total, NULL);
+		expect_ok_run("default-total-bytes-exact", NULL, data, total,
+			      NULL);
 
 		size_t over_total = prefix_len + 7 * (size_t)(LINE_LEN + 2) +
 				    (eighth + 1 + 2) + 2;
@@ -1413,11 +1210,8 @@ static void test_limits_and_boundaries(void)
 		uint64_t expected_offset = (uint64_t)prefix_len +
 					   7 * (uint64_t)(LINE_LEN + 2) +
 					   eighth;
-		expect_error_run("default-total-bytes-plus1",
-				 NULL,
-				 over,
-				 over_total,
-				 OH_LIMIT_EXCEEDED,
+		expect_error_run("default-total-bytes-plus1", NULL, over,
+				 over_total, OH_LIMIT_EXCEEDED,
 				 expected_offset);
 		free(data);
 		free(over);
@@ -1428,26 +1222,16 @@ static void test_limits_and_boundaries(void)
 		struct oh_options options = {.max_body_bytes = 5};
 		static const char body5[] =
 			"POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\nabcde";
-		expect_ok_run("body-limit-exact",
-			      &options,
-			      body5,
-			      sizeof(body5) - 1,
-			      NULL);
+		expect_ok_run("body-limit-exact", &options, body5,
+			      sizeof(body5) - 1, NULL);
 		static const char body6[] =
 			"POST / HTTP/1.1\r\nContent-Length: 6\r\n\r\n";
-		expect_error_run("body-limit-plus1",
-				 &options,
-				 body6,
-				 sizeof(body6) - 1,
-				 OH_LIMIT_EXCEEDED,
-				 33);
+		expect_error_run("body-limit-plus1", &options, body6,
+				 sizeof(body6) - 1, OH_LIMIT_EXCEEDED, 33);
 		static const char zeros_body5[] =
 			"POST / HTTP/1.1\r\nContent-Length: 00005\r\n\r\nabcde";
-		expect_ok_run("body-limit-leading-zeroes",
-			      &options,
-			      zeros_body5,
-			      sizeof(zeros_body5) - 1,
-			      NULL);
+		expect_ok_run("body-limit-leading-zeroes", &options,
+			      zeros_body5, sizeof(zeros_body5) - 1, NULL);
 	}
 	{
 		static const char default_exact[] =
@@ -1455,8 +1239,7 @@ static void test_limits_and_boundaries(void)
 		struct capture cap;
 		capture_init(&cap);
 		struct oh_parser *parser = create_with_capture(NULL, &cap);
-		REQUIRE(oh_parser_feed(parser,
-				       default_exact,
+		REQUIRE(oh_parser_feed(parser, default_exact,
 				       sizeof(default_exact) - 1) == OH_OK);
 		REQUIRE(oh_parser_finish(parser) == OH_INCOMPLETE);
 		REQUIRE(oh_parser_bytes_consumed(parser) ==
@@ -1466,11 +1249,8 @@ static void test_limits_and_boundaries(void)
 
 		static const char default_over[] =
 			"POST / HTTP/1.1\r\nContent-Length: 67108865\r\n\r\n";
-		expect_error_run("default-body-limit-plus1",
-				 NULL,
-				 default_over,
-				 sizeof(default_over) - 1,
-				 OH_LIMIT_EXCEEDED,
+		expect_error_run("default-body-limit-plus1", NULL, default_over,
+				 sizeof(default_over) - 1, OH_LIMIT_EXCEEDED,
 				 33);
 	}
 	{
@@ -1481,8 +1261,7 @@ static void test_limits_and_boundaries(void)
 		struct capture cap;
 		capture_init(&cap);
 		struct oh_parser *parser = create_with_capture(&options, &cap);
-		REQUIRE(oh_parser_feed(parser,
-				       unlimited,
+		REQUIRE(oh_parser_feed(parser, unlimited,
 				       sizeof(unlimited) - 1) == OH_OK);
 		REQUIRE(oh_parser_finish(parser) == OH_INCOMPLETE);
 		oh_parser_destroy(parser);
@@ -1491,42 +1270,29 @@ static void test_limits_and_boundaries(void)
 		static const char overflow[] =
 			"POST / HTTP/1.1\r\nContent-Length: "
 			"18446744073709551616\r\n\r\n";
-		expect_error_run("unlimited-cl-overflow",
-				 &options,
-				 overflow,
-				 sizeof(overflow) - 1,
-				 OH_SYNTAX_ERROR,
-				 52);
+		expect_error_run("unlimited-cl-overflow", &options, overflow,
+				 sizeof(overflow) - 1, OH_SYNTAX_ERROR, 52);
 	}
 
-	/* Chunked body limit: exact, boundary+1, multi-chunk and trailer count. */
+	/* Chunked body limit: exact, boundary+1, multi-chunk and trailer count.
+	 */
 	{
 		struct oh_options options = {.max_body_bytes = 5};
 		static const char exact_chunk[] =
 			"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 			"5\r\nhello\r\n0\r\n\r\n";
-		expect_ok_run("chunk-body-limit-exact",
-			      &options,
-			      exact_chunk,
-			      sizeof(exact_chunk) - 1,
-			      NULL);
+		expect_ok_run("chunk-body-limit-exact", &options, exact_chunk,
+			      sizeof(exact_chunk) - 1, NULL);
 		static const char over_chunk[] =
 			"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 			"6\r\n";
-		expect_error_run("chunk-body-limit-plus1",
-				 &options,
-				 over_chunk,
-				 sizeof(over_chunk) - 1,
-				 OH_LIMIT_EXCEEDED,
-				 47);
+		expect_error_run("chunk-body-limit-plus1", &options, over_chunk,
+				 sizeof(over_chunk) - 1, OH_LIMIT_EXCEEDED, 47);
 		static const char multi_exact[] =
 			"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 			"2\r\nab\r\n3\r\ncde\r\n0\r\n\r\n";
-		expect_ok_run("chunk-body-multi-exact",
-			      &options,
-			      multi_exact,
-			      sizeof(multi_exact) - 1,
-			      NULL);
+		expect_ok_run("chunk-body-multi-exact", &options, multi_exact,
+			      sizeof(multi_exact) - 1, NULL);
 
 		static const char multi_over[] =
 			"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
@@ -1534,8 +1300,8 @@ static void test_limits_and_boundaries(void)
 		struct capture cap;
 		capture_init(&cap);
 		struct oh_parser *parser = create_with_capture(&options, &cap);
-		enum oh_status status = oh_parser_feed(
-			parser, multi_over, sizeof(multi_over) - 1);
+		enum oh_status status = oh_parser_feed(parser, multi_over,
+						       sizeof(multi_over) - 1);
 		REQUIRE(status == OH_LIMIT_EXCEEDED);
 		struct oh_error error;
 		REQUIRE(oh_parser_error(parser, &error) == OH_OK);
@@ -1544,7 +1310,8 @@ static void test_limits_and_boundaries(void)
 		REQUIRE(oh_parser_bytes_consumed(parser) == 55);
 		REQUIRE(cap.body_len == 3);
 		REQUIRE(body_starts_with(&cap, "abc", 3));
-		/* REQUEST, HEADER(Transfer-Encoding), HEADERS_COMPLETE, BODY. */
+		/* REQUEST, HEADER(Transfer-Encoding), HEADERS_COMPLETE, BODY.
+		 */
 		REQUIRE(cap.count == 4);
 		oh_parser_destroy(parser);
 		capture_destroy(&cap);
@@ -1555,8 +1322,7 @@ static void test_limits_and_boundaries(void)
 		struct oh_options unlimited = {.max_body_bytes = UINT64_MAX};
 		capture_init(&cap);
 		parser = create_with_capture(&unlimited, &cap);
-		REQUIRE(oh_parser_feed(parser,
-				       unlimited_chunk,
+		REQUIRE(oh_parser_feed(parser, unlimited_chunk,
 				       sizeof(unlimited_chunk) - 1) == OH_OK);
 		REQUIRE(oh_parser_finish(parser) == OH_INCOMPLETE);
 		oh_parser_destroy(parser);
@@ -1571,11 +1337,8 @@ static void test_limits_and_boundaries(void)
 		put_bytes(line, "GET ", 4);
 		memset(line + 4, 'a', TARGET_LEN);
 		put_bytes(line + 4 + TARGET_LEN, " HTTP/1.1\r\n\r\n", 13);
-		expect_ok_run("zero-options-defaults",
-			      &zero,
-			      line,
-			      4 + TARGET_LEN + 13,
-			      NULL);
+		expect_ok_run("zero-options-defaults", &zero, line,
+			      4 + TARGET_LEN + 13, NULL);
 		free(line);
 	}
 }
@@ -1606,11 +1369,8 @@ static void run_sweep_sample(const struct sweep_sample *sample)
 
 	if (feed_status != sample->expected_feed ||
 	    finish_status != sample->expected_finish) {
-		fprintf(stderr,
-			"sweep sample %s: feed %d finish %d\n",
-			sample->name,
-			(int)feed_status,
-			(int)finish_status);
+		fprintf(stderr, "sweep sample %s: feed %d finish %d\n",
+			sample->name, (int)feed_status, (int)finish_status);
 	}
 	REQUIRE(feed_status == sample->expected_feed);
 	REQUIRE(finish_status == sample->expected_finish);
@@ -1676,9 +1436,7 @@ static void run_sweep_sample(const struct sweep_sample *sample)
 			feed_status = oh_parser_feed(parser, second, rest);
 		}
 		if (feed_status != sample->expected_feed) {
-			fprintf(stderr,
-				"split %zu failed for %s\n",
-				split,
+			fprintf(stderr, "split %zu failed for %s\n", split,
 				sample->name);
 		}
 		REQUIRE(feed_status == sample->expected_feed);
@@ -1696,10 +1454,8 @@ static void run_sweep_sample(const struct sweep_sample *sample)
 			REQUIRE(oh_parser_bytes_consumed(parser) == consumed);
 		}
 		if (!captures_equal(&baseline, &split_cap)) {
-			fprintf(stderr,
-				"split %zu trace mismatch for %s\n",
-				split,
-				sample->name);
+			fprintf(stderr, "split %zu trace mismatch for %s\n",
+				split, sample->name);
 		}
 		REQUIRE(captures_equal(&baseline, &split_cap));
 		oh_parser_destroy(parser);
@@ -1726,60 +1482,40 @@ static void test_split_boundary_sweep(void)
 		PLAIN("headers",
 		      "POST /a HTTP/1.1\r\nHost: x\r\nX-OWS: \t v "
 		      "\t\r\nX-E:\r\n\r\n",
-		      OH_OK,
-		      OH_OK),
-		PLAIN("obs-text",
-		      "GET / HTTP/1.1\r\nX: \x80\xff\r\n\r\n",
-		      OH_OK,
-		      OH_OK),
+		      OH_OK, OH_OK),
+		PLAIN("obs-text", "GET / HTTP/1.1\r\nX: \x80\xff\r\n\r\n",
+		      OH_OK, OH_OK),
 		PLAIN("cl-body",
-		      "POST / HTTP/1.1\r\nContent-Length: 4\r\n\r\nbody",
-		      OH_OK,
+		      "POST / HTTP/1.1\r\nContent-Length: 4\r\n\r\nbody", OH_OK,
 		      OH_OK),
-		PLAIN("cl-zero",
-		      "POST / HTTP/1.1\r\nContent-Length: 0\r\n\r\n",
-		      OH_OK,
-		      OH_OK),
+		PLAIN("cl-zero", "POST / HTTP/1.1\r\nContent-Length: 0\r\n\r\n",
+		      OH_OK, OH_OK),
 		PLAIN("chunked-trailers",
 		      "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		      "2\r\nab\r\n1\r\nc\r\n0\r\nX-T: y\r\n\r\n",
-		      OH_OK,
-		      OH_OK),
+		      OH_OK, OH_OK),
 		PLAIN("chunked-final",
 		      "POST / HTTP/1.1\r\nTransfer-Encoding: "
 		      "chunked\r\n\r\n0\r\n\r\n",
-		      OH_OK,
-		      OH_OK),
+		      OH_OK, OH_OK),
 		PLAIN("chunked-zeros",
 		      "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		      "0002\r\nhi\r\n000\r\n\r\n",
-		      OH_OK,
-		      OH_OK),
+		      OH_OK, OH_OK),
 		PLAIN("pipelined",
 		      "GET /1 HTTP/1.1\r\nHost: a\r\n\r\n"
 		      "GET /2 HTTP/1.1\r\nContent-Length: 2\r\n\r\nok",
-		      OH_OK,
-		      OH_OK),
-		PLAIN("leading-space",
-		      " GET / HTTP/1.1\r\n\r\n",
-		      OH_SYNTAX_ERROR,
+		      OH_OK, OH_OK),
+		PLAIN("leading-space", " GET / HTTP/1.1\r\n\r\n",
+		      OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
+		PLAIN("bad-version", "GET / HTTP/1.0\r\n\r\n", OH_SYNTAX_ERROR,
 		      OH_SYNTAX_ERROR),
-		PLAIN("bad-version",
-		      "GET / HTTP/1.0\r\n\r\n",
-		      OH_SYNTAX_ERROR,
+		PLAIN("lf-only", "GET / HTTP/1.1\n\n", OH_SYNTAX_ERROR,
 		      OH_SYNTAX_ERROR),
-		PLAIN("lf-only",
-		      "GET / HTTP/1.1\n\n",
-		      OH_SYNTAX_ERROR,
+		PLAIN("bare-cr", "GET / HTTP/1.1\rX", OH_SYNTAX_ERROR,
 		      OH_SYNTAX_ERROR),
-		PLAIN("bare-cr",
-		      "GET / HTTP/1.1\rX",
-		      OH_SYNTAX_ERROR,
-		      OH_SYNTAX_ERROR),
-		PLAIN("folded",
-		      "GET / HTTP/1.1\r\nX: a\r\n b\r\n\r\n",
-		      OH_SYNTAX_ERROR,
-		      OH_SYNTAX_ERROR),
+		PLAIN("folded", "GET / HTTP/1.1\r\nX: a\r\n b\r\n\r\n",
+		      OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
 		{"value-nul",
 		 value_nul,
 		 sizeof(value_nul) - 1,
@@ -1794,30 +1530,24 @@ static void test_split_boundary_sweep(void)
 		 {0},
 		 OH_SYNTAX_ERROR,
 		 OH_SYNTAX_ERROR},
-		PLAIN("missing-colon",
-		      "GET / HTTP/1.1\r\nNoColon\r\n\r\n",
-		      OH_SYNTAX_ERROR,
-		      OH_SYNTAX_ERROR),
+		PLAIN("missing-colon", "GET / HTTP/1.1\r\nNoColon\r\n\r\n",
+		      OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
 		PLAIN("duplicate-cl",
 		      "POST / HTTP/1.1\r\nContent-Length: 1\r\n"
 		      "Content-Length: 1\r\n\r\n",
-		      OH_SYNTAX_ERROR,
-		      OH_SYNTAX_ERROR),
+		      OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
 		PLAIN("duplicate-te",
 		      "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n"
 		      "Transfer-Encoding: chunked\r\n\r\n",
-		      OH_SYNTAX_ERROR,
-		      OH_SYNTAX_ERROR),
+		      OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
 		PLAIN("te-list",
 		      "POST / HTTP/1.1\r\nTransfer-Encoding: chunked, "
 		      "gzip\r\n\r\n",
-		      OH_SYNTAX_ERROR,
-		      OH_SYNTAX_ERROR),
+		      OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
 		PLAIN("cl-te-conflict",
 		      "POST / HTTP/1.1\r\nContent-Length: 0\r\n"
 		      "Transfer-Encoding: chunked\r\n\r\n",
-		      OH_SYNTAX_ERROR,
-		      OH_SYNTAX_ERROR),
+		      OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
 		{"cl-overflow",
 		 cl_overflow,
 		 sizeof(cl_overflow) - 1,
@@ -1828,64 +1558,49 @@ static void test_split_boundary_sweep(void)
 		PLAIN("chunk-ext",
 		      "POST / HTTP/1.1\r\nTransfer-Encoding: "
 		      "chunked\r\n\r\n4;x\r\n",
-		      OH_SYNTAX_ERROR,
-		      OH_SYNTAX_ERROR),
+		      OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
 		PLAIN("chunk-bad-hex",
 		      "POST / HTTP/1.1\r\nTransfer-Encoding: "
 		      "chunked\r\n\r\nz\r\n",
-		      OH_SYNTAX_ERROR,
-		      OH_SYNTAX_ERROR),
+		      OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
 		PLAIN("chunk-overflow",
 		      "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		      "10000000000000000\r\n",
-		      OH_SYNTAX_ERROR,
-		      OH_SYNTAX_ERROR),
+		      OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
 		PLAIN("chunk-missing-crlf",
 		      "POST / HTTP/1.1\r\nTransfer-Encoding: "
 		      "chunked\r\n\r\n1\r\nAX",
-		      OH_SYNTAX_ERROR,
-		      OH_SYNTAX_ERROR),
+		      OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
 		PLAIN("trailer-cl",
 		      "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		      "0\r\nContent-Length: 1\r\n\r\n",
-		      OH_SYNTAX_ERROR,
-		      OH_SYNTAX_ERROR),
+		      OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
 		PLAIN("trailer-bad-name",
 		      "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		      "0\r\nBad Name: x\r\n\r\n",
-		      OH_SYNTAX_ERROR,
-		      OH_SYNTAX_ERROR),
-		PLAIN("partial-request",
-		      "GET / HTTP/1.1\r",
-		      OH_OK,
+		      OH_SYNTAX_ERROR, OH_SYNTAX_ERROR),
+		PLAIN("partial-request", "GET / HTTP/1.1\r", OH_OK,
 		      OH_INCOMPLETE),
-		PLAIN("partial-header",
-		      "GET / HTTP/1.1\r\nHost: a",
-		      OH_OK,
+		PLAIN("partial-header", "GET / HTTP/1.1\r\nHost: a", OH_OK,
 		      OH_INCOMPLETE),
 		PLAIN("partial-fixed-body",
-		      "POST / HTTP/1.1\r\nContent-Length: 3\r\n\r\nab",
-		      OH_OK,
+		      "POST / HTTP/1.1\r\nContent-Length: 3\r\n\r\nab", OH_OK,
 		      OH_INCOMPLETE),
 		PLAIN("partial-chunk-size",
 		      "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3",
-		      OH_OK,
-		      OH_INCOMPLETE),
+		      OH_OK, OH_INCOMPLETE),
 		PLAIN("partial-chunk-data",
 		      "POST / HTTP/1.1\r\nTransfer-Encoding: "
 		      "chunked\r\n\r\n3\r\nab",
-		      OH_OK,
-		      OH_INCOMPLETE),
+		      OH_OK, OH_INCOMPLETE),
 		PLAIN("partial-chunk-crlf",
 		      "POST / HTTP/1.1\r\nTransfer-Encoding: "
 		      "chunked\r\n\r\n3\r\nabc\r",
-		      OH_OK,
-		      OH_INCOMPLETE),
+		      OH_OK, OH_INCOMPLETE),
 		PLAIN("partial-trailers",
 		      "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		      "0\r\nX-T: y\r\n",
-		      OH_OK,
-		      OH_INCOMPLETE),
+		      OH_OK, OH_INCOMPLETE),
 		{"line-limit",
 		 "GET /aaaaaaaaaaaaaaaaaaaaaaaa HTTP/1.1\r\n\r\n",
 		 sizeof("GET /aaaaaaaaaaaaaaaaaaaaaaaa HTTP/1.1\r\n\r\n") - 1,
@@ -1924,8 +1639,8 @@ static void test_split_boundary_sweep(void)
 		 {.max_body_bytes = UINT64_MAX},
 		 OH_SYNTAX_ERROR,
 		 OH_SYNTAX_ERROR},
-		/* A second chunk of UINT64_MAX after a non-zero total must fail at
-         * the chunk-size line, not wrap the running total. */
+		/* A second chunk of UINT64_MAX after a non-zero total must fail
+		 * at the chunk-size line, not wrap the running total. */
 		{"chunk-total-wrap",
 		 "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		 "1\r\nx\r\nFFFFFFFFFFFFFFFF\r\n",
@@ -2004,7 +1719,8 @@ static void test_callbacks_and_abort(void)
 	REQUIRE(oh_parser_feed(parser, chunked, sizeof(chunked) - 1) == OH_OK);
 	REQUIRE(oh_parser_finish(parser) == OH_OK);
 	int total_calls = full.calls;
-	/* request, header, headers-complete, body, trailer, message-complete. */
+	/* request, header, headers-complete, body, trailer, message-complete.
+	 */
 	REQUIRE(total_calls == 6);
 	REQUIRE(full.events[0].kind == EV_REQUEST);
 	REQUIRE(full.events[1].kind == EV_HEADER);
@@ -2044,8 +1760,9 @@ static void test_callbacks_and_abort(void)
 	REQUIRE(oh_parser_feed(parser, pipelined, pipelined_len) == OH_ABORTED);
 	struct oh_error error;
 	REQUIRE(oh_parser_error(parser, &error) == OH_OK);
-	/* The header callback runs after "Host: a\r\n" (9 bytes) is consumed, and
-     * the request line ("POST /x HTTP/1.1\r\n", 18 bytes) came before it. */
+	/* The header callback runs after "Host: a\r\n" (9 bytes) is consumed,
+	 * and the request line ("POST /x HTTP/1.1\r\n", 18 bytes) came before
+	 * it. */
 	size_t header_end = index_of(pipelined, pipelined_len, "Host: a") +
 			    strlen("Host: a\r\n");
 	REQUIRE(header_end == 27);
@@ -2088,8 +1805,7 @@ static void test_finish_and_partial(void)
 	oh_parser_reset(parser);
 	capture_clear(&cap);
 
-	REQUIRE(oh_parser_feed(parser,
-			       request_line,
+	REQUIRE(oh_parser_feed(parser, request_line,
 			       sizeof(request_line) - 1) == OH_OK);
 	REQUIRE(oh_parser_feed(parser, "Host: a", 7) == OH_OK);
 	REQUIRE(oh_parser_finish(parser) == OH_INCOMPLETE);
@@ -2099,8 +1815,7 @@ static void test_finish_and_partial(void)
 	oh_parser_reset(parser);
 	capture_clear(&cap);
 
-	REQUIRE(oh_parser_feed(parser,
-			       fixed_prefix,
+	REQUIRE(oh_parser_feed(parser, fixed_prefix,
 			       sizeof(fixed_prefix) - 1) == OH_OK);
 	REQUIRE(oh_parser_finish(parser) == OH_INCOMPLETE);
 	REQUIRE(cap.body_len == 2);
@@ -2127,7 +1842,7 @@ static void test_finish_and_partial(void)
 
 	REQUIRE(oh_parser_feed(parser, chunk_prefix, CHUNK_BASE) == OH_OK);
 	/* "0\r\nX-T: y\r\n" is 11 bytes: 3 for the chunk line and 8 for the
-     * trailer line. */
+	 * trailer line. */
 	REQUIRE(oh_parser_feed(parser, "0\r\nX-T: y\r\n", 11) == OH_OK);
 	REQUIRE(oh_parser_finish(parser) == OH_INCOMPLETE);
 	REQUIRE(oh_parser_feed(parser, "\r\n", 2) == OH_OK);
@@ -2221,17 +1936,15 @@ static void test_null_arguments_and_lifecycle(void)
 	REQUIRE(oh_parser_feed(parser, minimal, sizeof(minimal) - 1) == OH_OK);
 	REQUIRE(oh_parser_finish(parser) == OH_OK);
 
-	/* A parser created with max_request_line = 40 must keep that limit after
-     * reset. The request line "GET /" + 30 a's + " HTTP/1.1" is 44 bytes, so
-     * the 41st byte (zero-based offset 40) exceeds the limit. */
+	/* A parser created with max_request_line = 40 must keep that limit
+	 * after reset. The request line "GET /" + 30 a's + " HTTP/1.1" is 44
+	 * bytes, so the 41st byte (zero-based offset 40) exceeds the limit. */
 	oh_parser_destroy(parser);
 	REQUIRE(oh_parser_create(&options, &callbacks, &cap, &parser, &error) ==
 		OH_OK);
 	char too_long[64];
-	int written = snprintf(too_long,
-			       sizeof(too_long),
-			       "GET /%.*s HTTP/1.1\r\n\r\n",
-			       30,
+	int written = snprintf(too_long, sizeof(too_long),
+			       "GET /%.*s HTTP/1.1\r\n\r\n", 30,
 			       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
 	REQUIRE(written > 0);
 	REQUIRE(oh_parser_feed(parser, too_long, (size_t)written) ==
@@ -2250,9 +1963,8 @@ static void test_null_arguments_and_lifecycle(void)
 	options.max_request_line = 1;
 	struct oh_callbacks bad_callbacks = callbacks;
 	bad_callbacks.on_request = NULL;
-	REQUIRE(oh_parser_create(
-			&options, &bad_callbacks, &cap, &parser, &error) ==
-		OH_INVALID_ARGUMENT);
+	REQUIRE(oh_parser_create(&options, &bad_callbacks, &cap, &parser,
+				 &error) == OH_INVALID_ARGUMENT);
 	REQUIRE(parser == NULL);
 	REQUIRE(oh_parser_create(NULL, &callbacks, &cap, &parser, &error) ==
 		OH_OK);
@@ -2272,7 +1984,8 @@ static void test_null_arguments_and_lifecycle(void)
 	oh_parser_destroy(parser);
 	capture_destroy(&cap);
 
-	/* Context argument takes precedence; callbacks.context is the fallback. */
+	/* Context argument takes precedence; callbacks.context is the fallback.
+	 */
 	struct capture cap_a;
 	struct capture cap_b;
 	capture_init(&cap_a);
@@ -2374,12 +2087,9 @@ static enum oh_status probe_body(void *context, const char *data, size_t len)
 	return OH_OK;
 }
 
-static enum oh_status probe_request(void *context,
-				    const char *method,
-				    size_t method_len,
-				    const char *target,
-				    size_t target_len,
-				    const char *version,
+static enum oh_status probe_request(void *context, const char *method,
+				    size_t method_len, const char *target,
+				    size_t target_len, const char *version,
 				    size_t version_len)
 {
 	(void)context;
@@ -2392,10 +2102,8 @@ static enum oh_status probe_request(void *context,
 	return OH_OK;
 }
 
-static enum oh_status probe_header(void *context,
-				   const char *name,
-				   size_t name_len,
-				   const char *value,
+static enum oh_status probe_header(void *context, const char *name,
+				   size_t name_len, const char *value,
 				   size_t value_len)
 {
 	struct probe *p = context;
@@ -2429,9 +2137,9 @@ static enum oh_status probe_message_complete(void *context)
 static void test_reachable_error_paths(void)
 {
 	/*
-     * Same length as "content-length" (14 bytes) but different bytes. The
-     * header is ordinary, so it is delivered and no body is framed.
-     */
+	 * Same length as "content-length" (14 bytes) but different bytes. The
+	 * header is ordinary, so it is delivered and no body is framed.
+	 */
 	static const char near_miss[] =
 		"GET / HTTP/1.1\r\nContent-Lengtx: 5\r\n\r\n";
 	struct probe p;
@@ -2455,23 +2163,19 @@ static void test_reachable_error_paths(void)
 	oh_parser_destroy(parser);
 
 	/*
-     * "POST / HTTP/1.1" is 15 bytes plus CRLF, so the header line starts at 17.
-     * "Transfer-Encoding: chunk" is 17 + 2 + 5 = 24 bytes, so its CR is at
-     * offset 17 + 24 = 41. "chunk" is a proper prefix of "chunked".
-     */
+	 * "POST / HTTP/1.1" is 15 bytes plus CRLF, so the header line starts
+	 * at 17. "Transfer-Encoding: chunk" is 17 + 2 + 5 = 24 bytes, so its CR
+	 * is at offset 17 + 24 = 41. "chunk" is a proper prefix of "chunked".
+	 */
 	static const char te_prefix[] =
 		"POST / HTTP/1.1\r\nTransfer-Encoding: chunk\r\n\r\n";
-	expect_error_run("te-prefix",
-			 NULL,
-			 te_prefix,
-			 sizeof(te_prefix) - 1,
-			 OH_SYNTAX_ERROR,
-			 41);
+	expect_error_run("te-prefix", NULL, te_prefix, sizeof(te_prefix) - 1,
+			 OH_SYNTAX_ERROR, 41);
 
 	/*
-     * Lowercase hex digits in a chunk size. "a" is 10, so the chunk carries the
-     * ten bytes 0123456789 before its CRLF.
-     */
+	 * Lowercase hex digits in a chunk size. "a" is 10, so the chunk carries
+	 * the ten bytes 0123456789 before its CRLF.
+	 */
 	static const char lower_hex[] =
 		"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		"a\r\n0123456789\r\n0\r\n\r\n";
@@ -2489,9 +2193,10 @@ static void test_reachable_error_paths(void)
 	oh_parser_destroy(parser);
 
 	/*
-     * "GET / HTTP/1.1" is 14 bytes, then CRLF (16) and the empty line's CRLF
-     * (18). The message completes with no body, and the callback aborts there.
-     */
+	 * "GET / HTTP/1.1" is 14 bytes, then CRLF (16) and the empty line's
+	 * CRLF (18). The message completes with no body, and the callback
+	 * aborts there.
+	 */
 	static const char no_body[] = "GET / HTTP/1.1\r\n\r\n";
 	struct capture cap;
 	capture_init(&cap);
@@ -2523,12 +2228,8 @@ static void test_empty_chunk_line_after_chunk(void)
 	const size_t len = sizeof(data) - 1;
 	const uint64_t offset = 53;
 
-	expect_error_run("empty-chunk-line-after-chunk",
-			 NULL,
-			 data,
-			 len,
-			 OH_SYNTAX_ERROR,
-			 offset);
+	expect_error_run("empty-chunk-line-after-chunk", NULL, data, len,
+			 OH_SYNTAX_ERROR, offset);
 
 	for (size_t split = 0; split <= len; split++) {
 		struct capture cap;
@@ -2536,8 +2237,8 @@ static void test_empty_chunk_line_after_chunk(void)
 		struct oh_parser *parser = create_with_capture(NULL, &cap);
 		enum oh_status status = oh_parser_feed(parser, data, split);
 		if (status == OH_OK) {
-			status = oh_parser_feed(
-				parser, data + split, len - split);
+			status = oh_parser_feed(parser, data + split,
+						len - split);
 		}
 		REQUIRE(status == OH_SYNTAX_ERROR);
 		REQUIRE(oh_parser_finish(parser) == OH_SYNTAX_ERROR);
@@ -2593,12 +2294,8 @@ static void test_trailer_count_limit(void)
 	static const char over[] =
 		"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 		"0\r\nX: 1\r\nY: 2\r\nZ: 3\r\n\r\n";
-	expect_error_run("trailer-count-over-two",
-			 &opts,
-			 over,
-			 sizeof(over) - 1,
-			 OH_LIMIT_EXCEEDED,
-			 62);
+	expect_error_run("trailer-count-over-two", &opts, over,
+			 sizeof(over) - 1, OH_LIMIT_EXCEEDED, 62);
 }
 
 /*
@@ -2613,11 +2310,11 @@ static void test_chunk_size_line_limit(void)
 	const size_t head_len = sizeof(head) - 1;
 	static char buf[8300];
 
-	/* Default limit of 8192: 8192 digits, the last one being 1, is accepted. */
+	/* Default limit of 8192: 8192 digits, the last one being 1, is
+	 * accepted. */
 	memcpy(buf, head, head_len);
 	memset(buf + head_len, '0', 8191);
-	put_bytes(buf + head_len + 8191,
-		  "1\r\nA\r\n0\r\n\r\n",
+	put_bytes(buf + head_len + 8191, "1\r\nA\r\n0\r\n\r\n",
 		  sizeof("1\r\nA\r\n0\r\n\r\n") - 1);
 	size_t len = head_len + 8191 + (sizeof("1\r\nA\r\n0\r\n\r\n") - 1);
 	struct capture cap;
@@ -2632,22 +2329,17 @@ static void test_chunk_size_line_limit(void)
 	/* 8193 digits: the 8193rd digit at offset 47 + 8192 = 8239 is over. */
 	memcpy(buf, head, head_len);
 	memset(buf + head_len, '0', 8192);
-	put_bytes(buf + head_len + 8192,
-		  "1\r\nA\r\n0\r\n\r\n",
+	put_bytes(buf + head_len + 8192, "1\r\nA\r\n0\r\n\r\n",
 		  sizeof("1\r\nA\r\n0\r\n\r\n") - 1);
 	len = head_len + 8192 + (sizeof("1\r\nA\r\n0\r\n\r\n") - 1);
-	expect_error_run("chunk-size-default-plus1",
-			 NULL,
-			 buf,
-			 len,
-			 OH_LIMIT_EXCEEDED,
-			 head_len + 8192);
+	expect_error_run("chunk-size-default-plus1", NULL, buf, len,
+			 OH_LIMIT_EXCEEDED, head_len + 8192);
 
 	/*
-     * max_header_line = 26. The Transfer-Encoding line is exactly 26 bytes, so
-     * it is accepted. Each chunk-size line has 20 digits, so 40 digits are read
-     * in total and the count must restart for the second chunk.
-     */
+	 * max_header_line = 26. The Transfer-Encoding line is exactly 26 bytes,
+	 * so it is accepted. Each chunk-size line has 20 digits, so 40 digits
+	 * are read in total and the count must restart for the second chunk.
+	 */
 	struct oh_options small;
 	memset(&small, 0, sizeof(small));
 	small.max_header_line = 26;
@@ -2676,16 +2368,11 @@ static void test_chunk_size_line_limit(void)
 	/* 27 digits: the 27th, at offset 47 + 26 = 73, is over the limit. */
 	memcpy(buf, head, head_len);
 	memset(buf + head_len, '0', 26);
-	put_bytes(buf + head_len + 26,
-		  "1\r\nA\r\n0\r\n\r\n",
+	put_bytes(buf + head_len + 26, "1\r\nA\r\n0\r\n\r\n",
 		  sizeof("1\r\nA\r\n0\r\n\r\n") - 1);
 	len = head_len + 26 + (sizeof("1\r\nA\r\n0\r\n\r\n") - 1);
-	expect_error_run("chunk-size-27-digits",
-			 &small,
-			 buf,
-			 len,
-			 OH_LIMIT_EXCEEDED,
-			 head_len + 26);
+	expect_error_run("chunk-size-27-digits", &small, buf, len,
+			 OH_LIMIT_EXCEEDED, head_len + 26);
 }
 
 /*
@@ -2734,14 +2421,8 @@ static void check_vector_result(const char *phase,
 			"framing vector %s (%s): status %d, error %d at offset "
 			"%" PRIu64 " (expected %d at %" PRIu64
 			"), body %zu (expected %zu)\n",
-			v->name,
-			phase,
-			(int)status,
-			(int)error.code,
-			error.offset,
-			(int)v->status,
-			v->offset,
-			cap->body_len,
+			v->name, phase, (int)status, (int)error.code,
+			error.offset, (int)v->status, v->offset, cap->body_len,
 			v->body_bytes);
 	}
 	REQUIRE(status == v->status);
@@ -2794,29 +2475,27 @@ static void test_framing_vectors(void)
 			body_                                              \
 	}
 	static const struct smuggling_vector table[] = {
-		FRAMING_VECTOR(
-			"duplicate-cl-different", dup_cl_different, 36, 0),
+		FRAMING_VECTOR("duplicate-cl-different", dup_cl_different, 36,
+			       0),
 		FRAMING_VECTOR("cl-comma", cl_comma, 34, 0),
 		FRAMING_VECTOR("cl-minus", cl_minus, 33, 0),
 		FRAMING_VECTOR("cl-hex", cl_hex, 34, 0),
 		FRAMING_VECTOR("cl-inner-space", cl_inner_space, 34, 0),
 		FRAMING_VECTOR("te-chunked-chunked", te_chunked_chunked, 43, 0),
-		FRAMING_VECTOR(
-			"te-gzip-then-chunked", te_gzip_then_chunked, 36, 0),
+		FRAMING_VECTOR("te-gzip-then-chunked", te_gzip_then_chunked, 36,
+			       0),
 		FRAMING_VECTOR("te-xchunked", te_xchunked, 36, 0),
 		FRAMING_VECTOR("te-chunked-vertical-tab", te_chunked_vt, 43, 0),
-		FRAMING_VECTOR(
-			"te-space-before-colon", te_space_before_colon, 34, 0),
+		FRAMING_VECTOR("te-space-before-colon", te_space_before_colon,
+			       34, 0),
 		FRAMING_VECTOR("nul-in-header-name", nul_in_name, 18, 0),
-		FRAMING_VECTOR(
-			"chunk-size-hex-prefix", chunk_hex_prefix, 48, 0),
-		FRAMING_VECTOR(
-			"chunk-size-leading-space", chunk_leading_space, 47, 0),
+		FRAMING_VECTOR("chunk-size-hex-prefix", chunk_hex_prefix, 48,
+			       0),
+		FRAMING_VECTOR("chunk-size-leading-space", chunk_leading_space,
+			       47, 0),
 		FRAMING_VECTOR("chunk-size-bare-cr", chunk_bare_cr_size, 48, 0),
-		FRAMING_VECTOR("chunk-data-longer-than-size",
-			       chunk_data_longer,
-			       51,
-			       1),
+		FRAMING_VECTOR("chunk-data-longer-than-size", chunk_data_longer,
+			       51, 1),
 	};
 #undef FRAMING_VECTOR
 
@@ -2838,8 +2517,7 @@ static void test_framing_vectors(void)
 			parser = create_with_capture(NULL, &cap);
 			status = oh_parser_feed(parser, v->data, split);
 			if (status == OH_OK) {
-				status = oh_parser_feed(parser,
-							v->data + split,
+				status = oh_parser_feed(parser, v->data + split,
 							v->len - split);
 			}
 			check_vector_result("split", v, parser, &cap, status);

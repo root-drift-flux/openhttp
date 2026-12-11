@@ -16,16 +16,13 @@
  * callbacks and body bytes. The harness writes no files.
  */
 
-#define FUZZ_CHECK(condition)                                       \
-	do {                                                        \
-		if (!(condition)) {                                 \
-			fprintf(stderr,                             \
-				"fuzz check failed: %s at %s:%d\n", \
-				#condition,                         \
-				__FILE__,                           \
-				__LINE__);                          \
-			abort();                                    \
-		}                                                   \
+#define FUZZ_CHECK(condition)                                               \
+	do {                                                                \
+		if (!(condition)) {                                         \
+			fprintf(stderr, "fuzz check failed: %s at %s:%d\n", \
+				#condition, __FILE__, __LINE__);            \
+			abort();                                            \
+		}                                                           \
 	} while (0)
 
 struct run_state {
@@ -50,12 +47,9 @@ static enum oh_status count_structural(struct run_state *state)
 	return OH_OK;
 }
 
-static enum oh_status cb_request(void *context,
-				 const char *method,
-				 size_t method_len,
-				 const char *target,
-				 size_t target_len,
-				 const char *version,
+static enum oh_status cb_request(void *context, const char *method,
+				 size_t method_len, const char *target,
+				 size_t target_len, const char *version,
 				 size_t version_len)
 {
 	struct run_state *state = context;
@@ -65,10 +59,8 @@ static enum oh_status cb_request(void *context,
 	return count_structural(state);
 }
 
-static enum oh_status cb_header(void *context,
-				const char *name,
-				size_t name_len,
-				const char *value,
+static enum oh_status cb_header(void *context, const char *name,
+				size_t name_len, const char *value,
 				size_t value_len)
 {
 	struct run_state *state = context;
@@ -78,8 +70,8 @@ static enum oh_status cb_header(void *context,
 	return count_structural(state);
 }
 
-static enum oh_status
-cb_headers_complete(void *context, uint64_t content_length, int chunked)
+static enum oh_status cb_headers_complete(void *context,
+					  uint64_t content_length, int chunked)
 {
 	struct run_state *state = context;
 	FUZZ_CHECK(!(chunked && content_length != 0));
@@ -96,10 +88,8 @@ static enum oh_status cb_body(void *context, const char *data, size_t len)
 	return OH_OK;
 }
 
-static enum oh_status cb_trailer(void *context,
-				 const char *name,
-				 size_t name_len,
-				 const char *value,
+static enum oh_status cb_trailer(void *context, const char *name,
+				 size_t name_len, const char *value,
 				 size_t value_len)
 {
 	struct run_state *state = context;
@@ -142,10 +132,8 @@ static void check_run_invariants(const struct run_result *result, size_t total)
 }
 
 static struct run_result run_parser(const struct oh_options *options,
-				    const uint8_t *data,
-				    size_t size,
-				    const size_t *cuts,
-				    size_t cut_count,
+				    const uint8_t *data, size_t size,
+				    const size_t *cuts, size_t cut_count,
 				    size_t abort_at)
 {
 	struct run_result result;
@@ -197,9 +185,7 @@ static struct run_result run_parser(const struct oh_options *options,
 	return result;
 }
 
-static uint32_t take_u32_option(const uint8_t *data,
-				size_t size,
-				size_t *pos,
+static uint32_t take_u32_option(const uint8_t *data, size_t size, size_t *pos,
 				uint32_t max_value)
 {
 	if (*pos >= size)
@@ -209,7 +195,8 @@ static uint32_t take_u32_option(const uint8_t *data,
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
-	/* Limits are kept small so the fuzzer reaches limit boundaries quickly. */
+	/* Limits are kept small so the fuzzer reaches limit boundaries quickly.
+	 */
 	size_t pos = 0;
 	struct oh_options options;
 	memset(&options, 0, sizeof(options));
@@ -230,14 +217,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	for (size_t i = 0; i < schedule_end && cut_count < 256; i++)
 		cuts[cut_count++] = (size_t)(stream[i] % 32) + 1;
 
-	struct run_result whole = run_parser(
-		&options, stream, stream_size, NULL, 0, (size_t)abort_at);
-	struct run_result split = run_parser(&options,
-					     stream,
-					     stream_size,
-					     cuts,
-					     cut_count,
-					     (size_t)abort_at);
+	struct run_result whole = run_parser(&options, stream, stream_size,
+					     NULL, 0, (size_t)abort_at);
+	struct run_result split = run_parser(&options, stream, stream_size,
+					     cuts, cut_count, (size_t)abort_at);
 
 	/* Split invariance: the chunking must not change the outcome. */
 	FUZZ_CHECK(whole.feed_status == split.feed_status);

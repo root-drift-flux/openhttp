@@ -20,12 +20,9 @@ struct seen {
 
 extern "C" {
 
-static oh_status on_request(void *context,
-			    const char *method,
-			    std::size_t method_len,
-			    const char *target,
-			    std::size_t target_len,
-			    const char *version,
+static oh_status on_request(void *context, const char *method,
+			    std::size_t method_len, const char *target,
+			    std::size_t target_len, const char *version,
 			    std::size_t version_len)
 {
 	seen *s = static_cast<seen *>(context);
@@ -39,10 +36,8 @@ static oh_status on_request(void *context,
 	return OH_OK;
 }
 
-static oh_status on_header(void *context,
-			   const char *name,
-			   std::size_t name_len,
-			   const char *value,
+static oh_status on_header(void *context, const char *name,
+			   std::size_t name_len, const char *value,
 			   std::size_t value_len)
 {
 	seen *s = static_cast<seen *>(context);
@@ -54,8 +49,8 @@ static oh_status on_header(void *context,
 	return OH_OK;
 }
 
-static oh_status
-on_headers_complete(void *context, uint64_t content_length, int chunked)
+static oh_status on_headers_complete(void *context, uint64_t content_length,
+				     int chunked)
 {
 	seen *s = static_cast<seen *>(context);
 	s->content_length = content_length;

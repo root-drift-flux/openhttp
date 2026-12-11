@@ -11,12 +11,9 @@ struct seen {
 	uint64_t content_length;
 };
 
-static enum oh_status on_request(void *context,
-				 const char *method,
-				 size_t method_len,
-				 const char *target,
-				 size_t target_len,
-				 const char *version,
+static enum oh_status on_request(void *context, const char *method,
+				 size_t method_len, const char *target,
+				 size_t target_len, const char *version,
 				 size_t version_len)
 {
 	struct seen *s = context;
@@ -29,10 +26,8 @@ static enum oh_status on_request(void *context,
 	return OH_OK;
 }
 
-static enum oh_status on_header(void *context,
-				const char *name,
-				size_t name_len,
-				const char *value,
+static enum oh_status on_header(void *context, const char *name,
+				size_t name_len, const char *value,
 				size_t value_len)
 {
 	struct seen *s = context;
@@ -44,8 +39,8 @@ static enum oh_status on_header(void *context,
 	return OH_OK;
 }
 
-static enum oh_status
-on_headers_complete(void *context, uint64_t content_length, int chunked)
+static enum oh_status on_headers_complete(void *context,
+					  uint64_t content_length, int chunked)
 {
 	struct seen *s = context;
 	s->content_length = content_length;

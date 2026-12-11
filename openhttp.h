@@ -40,26 +40,20 @@ struct oh_options {
  * not NUL-terminated and lengths are exact. Returning OH_OK continues;
  * returning any other value is treated as OH_ABORTED.
  */
-typedef enum oh_status (*oh_request_fn)(void *context,
-					const char *method,
-					size_t method_len,
-					const char *target,
-					size_t target_len,
-					const char *version,
+typedef enum oh_status (*oh_request_fn)(void *context, const char *method,
+					size_t method_len, const char *target,
+					size_t target_len, const char *version,
 					size_t version_len);
 
-typedef enum oh_status (*oh_header_fn)(void *context,
-				       const char *name,
-				       size_t name_len,
-				       const char *value,
+typedef enum oh_status (*oh_header_fn)(void *context, const char *name,
+				       size_t name_len, const char *value,
 				       size_t value_len);
 
 typedef enum oh_status (*oh_headers_complete_fn)(void *context,
 						 uint64_t content_length,
 						 int chunked);
 
-typedef enum oh_status (*oh_body_fn)(void *context,
-				     const char *data,
+typedef enum oh_status (*oh_body_fn)(void *context, const char *data,
 				     size_t len);
 
 typedef enum oh_status (*oh_message_complete_fn)(void *context);
@@ -104,8 +98,7 @@ const char *oh_status_string(enum oh_status status);
  */
 enum oh_status oh_parser_create(const struct oh_options *options,
 				const struct oh_callbacks *callbacks,
-				void *context,
-				struct oh_parser **out_parser,
+				void *context, struct oh_parser **out_parser,
 				struct oh_error *out_error);
 
 /*
@@ -128,8 +121,8 @@ void oh_parser_destroy(struct oh_parser *parser);
  * a callback is a use after free, because the parser is still running when the
  * callback returns.
  */
-enum oh_status
-oh_parser_feed(struct oh_parser *parser, const void *data, size_t size);
+enum oh_status oh_parser_feed(struct oh_parser *parser, const void *data,
+			      size_t size);
 
 /*
  * Returns OH_OK when between messages, OH_INCOMPLETE when a message or line is

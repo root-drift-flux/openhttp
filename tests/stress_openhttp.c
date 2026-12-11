@@ -25,18 +25,15 @@ struct buffer {
 
 static uint32_t stress_seed;
 
-#define CHECK(condition)                                            \
-	do {                                                        \
-		if (!(condition)) {                                 \
-			fprintf(stderr,                             \
-				"stress failure (seed 0x%08" PRIx32 \
-				"): %s at %s:%d\n",                 \
-				stress_seed,                        \
-				#condition,                         \
-				__FILE__,                           \
-				__LINE__);                          \
-			abort();                                    \
-		}                                                   \
+#define CHECK(condition)                                                      \
+	do {                                                                  \
+		if (!(condition)) {                                           \
+			fprintf(stderr,                                       \
+				"stress failure (seed 0x%08" PRIx32           \
+				"): %s at %s:%d\n",                           \
+				stress_seed, #condition, __FILE__, __LINE__); \
+			abort();                                              \
+		}                                                             \
 	} while (0)
 
 enum {
@@ -91,12 +88,8 @@ static void buf_u32(struct buffer *b, uint32_t value)
 	buf_bytes(b, raw, sizeof(raw));
 }
 
-static void buf_event(struct buffer *b,
-		      int kind,
-		      const void *a,
-		      size_t alen,
-		      const void *c,
-		      size_t clen)
+static void buf_event(struct buffer *b, int kind, const void *a, size_t alen,
+		      const void *c, size_t clen)
 {
 	unsigned char tag = (unsigned char)kind;
 	buf_bytes(b, &tag, 1);
@@ -134,35 +127,26 @@ struct trace_state {
 static void flush_body(struct trace_state *t)
 {
 	if (t->body_acc.len > 0) {
-		buf_event(&t->trace,
-			  EV_BODY,
-			  NULL,
-			  0,
-			  t->body_acc.data,
+		buf_event(&t->trace, EV_BODY, NULL, 0, t->body_acc.data,
 			  t->body_acc.len);
 		t->body_acc.len = 0;
 	}
 }
 
-static enum oh_status on_request(void *context,
-				 const char *method,
-				 size_t method_len,
-				 const char *target,
-				 size_t target_len,
-				 const char *version,
+static enum oh_status on_request(void *context, const char *method,
+				 size_t method_len, const char *target,
+				 size_t target_len, const char *version,
 				 size_t version_len)
 {
 	struct trace_state *t = context;
-	buf_event(
-		&t->trace, EV_REQUEST, method, method_len, target, target_len);
+	buf_event(&t->trace, EV_REQUEST, method, method_len, target,
+		  target_len);
 	buf_event(&t->trace, EV_REQUEST, version, version_len, NULL, 0);
 	return OH_OK;
 }
 
-static enum oh_status on_header(void *context,
-				const char *name,
-				size_t name_len,
-				const char *value,
+static enum oh_status on_header(void *context, const char *name,
+				size_t name_len, const char *value,
 				size_t value_len)
 {
 	struct trace_state *t = context;
@@ -170,8 +154,8 @@ static enum oh_status on_header(void *context,
 	return OH_OK;
 }
 
-static enum oh_status
-on_headers_complete(void *context, uint64_t content_length, int chunked)
+static enum oh_status on_headers_complete(void *context,
+					  uint64_t content_length, int chunked)
 {
 	struct trace_state *t = context;
 	unsigned char raw[9];
@@ -190,10 +174,8 @@ static enum oh_status on_body(void *context, const char *data, size_t len)
 	return OH_OK;
 }
 
-static enum oh_status on_trailer(void *context,
-				 const char *name,
-				 size_t name_len,
-				 const char *value,
+static enum oh_status on_trailer(void *context, const char *name,
+				 size_t name_len, const char *value,
 				 size_t value_len)
 {
 	struct trace_state *t = context;
@@ -210,8 +192,8 @@ static enum oh_status on_message_complete(void *context)
 	return OH_OK;
 }
 
-static void
-random_token(uint32_t *state, char *out, size_t min_len, size_t max_len)
+static void random_token(uint32_t *state, char *out, size_t min_len,
+			 size_t max_len)
 {
 	size_t len =
 		min_len + rand_below(state, (uint32_t)(max_len - min_len + 1));
@@ -221,13 +203,12 @@ random_token(uint32_t *state, char *out, size_t min_len, size_t max_len)
 }
 
 /* Appends one generated request to the wire stream and the expected trace. */
-static void generate_request(uint32_t *state,
-			     struct buffer *wire,
+static void generate_request(uint32_t *state, struct buffer *wire,
 			     struct trace_state *expect)
 {
 	static const char *const methods[] = {"GET", "POST", "PUT", "DELETE"};
-	static const char *const names[] = {
-		"Host", "X-Alpha", "Accept", "User-Agent", "X-Beta"};
+	static const char *const names[] = {"Host", "X-Alpha", "Accept",
+					    "User-Agent", "X-Beta"};
 	char target[48];
 	char value[32];
 
@@ -240,12 +221,8 @@ static void generate_request(uint32_t *state,
 	buf_bytes(wire, " ", 1);
 	buf_bytes(wire, target_line, strlen(target_line));
 	buf_bytes(wire, " HTTP/1.1\r\n", 11);
-	buf_event(&expect->trace,
-		  EV_REQUEST,
-		  method,
-		  strlen(method),
-		  target_line,
-		  strlen(target_line));
+	buf_event(&expect->trace, EV_REQUEST, method, strlen(method),
+		  target_line, strlen(target_line));
 	buf_event(&expect->trace, EV_REQUEST, "HTTP/1.1", 8, NULL, 0);
 
 	uint32_t header_count = rand_below(state, 5);
@@ -259,29 +236,22 @@ static void generate_request(uint32_t *state,
 		buf_bytes(wire, value, strlen(value));
 		buf_bytes(wire, "\t ", 2);
 		buf_bytes(wire, "\r\n", 2);
-		buf_event(&expect->trace,
-			  EV_HEADER,
-			  name,
-			  strlen(name),
-			  value,
+		buf_event(&expect->trace, EV_HEADER, name, strlen(name), value,
 			  strlen(value));
 	}
 
 	uint32_t kind = rand_below(state, 3);
 	if (kind == 0) {
-		/* No body: headers complete with content_length 0, chunked 0. */
+		/* No body: headers complete with content_length 0, chunked 0.
+		 */
 		unsigned char raw[9];
 		memset(raw, 0, sizeof(raw));
 		buf_bytes(wire, "\r\n", 2);
-		buf_event(&expect->trace,
-			  EV_HEADERS_COMPLETE,
-			  raw,
-			  sizeof(raw),
-			  NULL,
-			  0);
+		buf_event(&expect->trace, EV_HEADERS_COMPLETE, raw, sizeof(raw),
+			  NULL, 0);
 		flush_body(expect);
-		buf_event(
-			&expect->trace, EV_MESSAGE_COMPLETE, NULL, 0, NULL, 0);
+		buf_event(&expect->trace, EV_MESSAGE_COMPLETE, NULL, 0, NULL,
+			  0);
 		return;
 	}
 
@@ -291,9 +261,7 @@ static void generate_request(uint32_t *state,
 		char cl_line[64];
 		char cl_value[16];
 		snprintf(cl_value, sizeof(cl_value), "%08" PRIu32, length);
-		snprintf(cl_line,
-			 sizeof(cl_line),
-			 "Content-Length: %s\r\n",
+		snprintf(cl_line, sizeof(cl_line), "Content-Length: %s\r\n",
 			 cl_value);
 		buf_bytes(wire, cl_line, strlen(cl_line));
 		buf_bytes(wire, "\r\n", 2);
@@ -306,52 +274,37 @@ static void generate_request(uint32_t *state,
 						 0xffu);
 		}
 		raw[8] = 0;
-		buf_event(&expect->trace,
-			  EV_HEADER,
-			  "Content-Length",
-			  14,
-			  cl_value,
-			  strlen(cl_value));
-		buf_event(&expect->trace,
-			  EV_HEADERS_COMPLETE,
-			  raw,
-			  sizeof(raw),
-			  NULL,
-			  0);
+		buf_event(&expect->trace, EV_HEADER, "Content-Length", 14,
+			  cl_value, strlen(cl_value));
+		buf_event(&expect->trace, EV_HEADERS_COMPLETE, raw, sizeof(raw),
+			  NULL, 0);
 		buf_bytes(wire, body, length);
 		if (length > 0)
 			buf_bytes(&expect->body_acc, body, length);
 		free(body);
 		flush_body(expect);
-		buf_event(
-			&expect->trace, EV_MESSAGE_COMPLETE, NULL, 0, NULL, 0);
+		buf_event(&expect->trace, EV_MESSAGE_COMPLETE, NULL, 0, NULL,
+			  0);
 		return;
 	}
 
 	/* Chunked body with optional trailers. */
 	buf_bytes(wire, "Transfer-Encoding: chunked\r\n\r\n", 30);
-	buf_event(&expect->trace,
-		  EV_HEADER,
-		  "Transfer-Encoding",
-		  17,
-		  "chunked",
+	buf_event(&expect->trace, EV_HEADER, "Transfer-Encoding", 17, "chunked",
 		  7);
 	unsigned char raw[9];
 	memset(raw, 0, sizeof(raw));
 	raw[8] = 1;
-	buf_event(
-		&expect->trace, EV_HEADERS_COMPLETE, raw, sizeof(raw), NULL, 0);
+	buf_event(&expect->trace, EV_HEADERS_COMPLETE, raw, sizeof(raw), NULL,
+		  0);
 
 	uint32_t chunks = rand_below(state, 5);
 	for (uint32_t c = 0; c < chunks; c++) {
 		uint32_t size = 1 + rand_below(state, 100);
 		char size_line[24];
 		/* Leading zeros are allowed in chunk sizes. */
-		snprintf(size_line,
-			 sizeof(size_line),
-			 "%s%" PRIx32 "\r\n",
-			 rand_below(state, 2) ? "000" : "",
-			 size);
+		snprintf(size_line, sizeof(size_line), "%s%" PRIx32 "\r\n",
+			 rand_below(state, 2) ? "000" : "", size);
 		buf_bytes(wire, size_line, strlen(size_line));
 		for (uint32_t i = 0; i < size; i++) {
 			unsigned char byte =
@@ -365,9 +318,7 @@ static void generate_request(uint32_t *state,
 	uint32_t trailers = rand_below(state, 3);
 	for (uint32_t i = 0; i < trailers; i++) {
 		char trailer_name[16];
-		snprintf(trailer_name,
-			 sizeof(trailer_name),
-			 "X-T%u",
+		snprintf(trailer_name, sizeof(trailer_name), "X-T%u",
 			 (unsigned)i);
 		random_token(state, value, 1, 12);
 		buf_bytes(wire, trailer_name, strlen(trailer_name));
@@ -375,20 +326,15 @@ static void generate_request(uint32_t *state,
 		buf_bytes(wire, value, strlen(value));
 		buf_bytes(wire, "\r\n", 2);
 		flush_body(expect);
-		buf_event(&expect->trace,
-			  EV_TRAILER,
-			  trailer_name,
-			  strlen(trailer_name),
-			  value,
-			  strlen(value));
+		buf_event(&expect->trace, EV_TRAILER, trailer_name,
+			  strlen(trailer_name), value, strlen(value));
 	}
 	buf_bytes(wire, "\r\n", 2);
 	flush_body(expect);
 	buf_event(&expect->trace, EV_MESSAGE_COMPLETE, NULL, 0, NULL, 0);
 }
 
-static void run_stream(uint32_t stream_seed,
-		       unsigned long requests,
+static void run_stream(uint32_t stream_seed, unsigned long requests,
 		       struct oh_parser *parser,
 		       struct trace_state *actual_state)
 {
@@ -422,14 +368,13 @@ static void run_stream(uint32_t stream_seed,
 	CHECK(error.code == OH_OK);
 	CHECK(error.offset == wire.len);
 
-	/* Both traces must exist and be non-empty before they are compared, so the
-     * comparison never reads through a NULL pointer. Every generated stream
-     * has at least one request, so an empty trace is a failure. */
+	/* Both traces must exist and be non-empty before they are compared, so
+	 * the comparison never reads through a NULL pointer. Every generated
+	 * stream has at least one request, so an empty trace is a failure. */
 	CHECK(expect.trace.data != NULL && expect.trace.len > 0);
 	CHECK(actual_state->trace.data != NULL && actual_state->trace.len > 0);
 	CHECK(actual_state->trace.len == expect.trace.len);
-	CHECK(memcmp(actual_state->trace.data,
-		     expect.trace.data,
+	CHECK(memcmp(actual_state->trace.data, expect.trace.data,
 		     expect.trace.len) == 0);
 
 	free(wire.data);
@@ -480,7 +425,7 @@ int main(int argc, char **argv)
 	callbacks.context = &actual;
 
 	/* Create and destroy repeatedly to exercise the lifecycle; reuse one
-     * parser across streams to exercise reset. */
+	 * parser across streams to exercise reset. */
 	struct oh_parser *parser = NULL;
 	CHECK(oh_parser_create(NULL, &callbacks, NULL, &parser, NULL) == OH_OK);
 	uint32_t state = seed;
@@ -488,9 +433,7 @@ int main(int argc, char **argv)
 		uint32_t stream_seed = next_random(&state);
 		if (stream_seed == 0)
 			stream_seed = 1;
-		run_stream(stream_seed,
-			   requests / STRESS_STREAMS + 1,
-			   parser,
+		run_stream(stream_seed, requests / STRESS_STREAMS + 1, parser,
 			   &actual);
 	}
 	oh_parser_destroy(parser);
@@ -499,14 +442,12 @@ int main(int argc, char **argv)
 
 	for (unsigned round = 0; round < 1000; round++) {
 		struct oh_parser *short_lived = NULL;
-		CHECK(oh_parser_create(
-			      NULL, &callbacks, NULL, &short_lived, NULL) ==
-		      OH_OK);
+		CHECK(oh_parser_create(NULL, &callbacks, NULL, &short_lived,
+				       NULL) == OH_OK);
 		oh_parser_destroy(short_lived);
 	}
 
 	printf("stress test passed (seed 0x%08" PRIx32 ", requests %lu)\n",
-	       seed,
-	       requests);
+	       seed, requests);
 	return 0;
 }

@@ -56,8 +56,8 @@ static void *xmalloc(size_t size)
  * truncate the input or write past the buffer.
  */
 
-static size_t
-append_fmt(unsigned char *out, size_t cap, size_t len, const char *format, ...)
+static size_t append_fmt(unsigned char *out, size_t cap, size_t len,
+			 const char *format, ...)
 {
 	va_list args;
 	int written;
@@ -74,8 +74,8 @@ append_fmt(unsigned char *out, size_t cap, size_t len, const char *format, ...)
 	return len + (size_t)written;
 }
 
-static size_t append_bytes(
-	unsigned char *out, size_t cap, size_t len, const void *src, size_t n)
+static size_t append_bytes(unsigned char *out, size_t cap, size_t len,
+			   const void *src, size_t n)
 {
 	if (len > cap || n > cap - len)
 		fail("benchmark input buffer too small");
@@ -83,11 +83,8 @@ static size_t append_bytes(
 	return len + n;
 }
 
-static size_t append_fill(unsigned char *out,
-			  size_t cap,
-			  size_t len,
-			  unsigned char byte,
-			  size_t n)
+static size_t append_fill(unsigned char *out, size_t cap, size_t len,
+			  unsigned char byte, size_t n)
 {
 	if (len > cap || n > cap - len)
 		fail("benchmark input buffer too small");
@@ -103,12 +100,9 @@ static double now_seconds(void)
 	return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
 }
 
-static enum oh_status b_request(void *context,
-				const char *method,
-				size_t method_len,
-				const char *target,
-				size_t target_len,
-				const char *version,
+static enum oh_status b_request(void *context, const char *method,
+				size_t method_len, const char *target,
+				size_t target_len, const char *version,
 				size_t version_len)
 {
 	struct counters *c = context;
@@ -122,11 +116,8 @@ static enum oh_status b_request(void *context,
 	return OH_OK;
 }
 
-static enum oh_status b_header(void *context,
-			       const char *name,
-			       size_t name_len,
-			       const char *value,
-			       size_t value_len)
+static enum oh_status b_header(void *context, const char *name, size_t name_len,
+			       const char *value, size_t value_len)
 {
 	struct counters *c = context;
 	(void)name;
@@ -137,8 +128,8 @@ static enum oh_status b_header(void *context,
 	return OH_OK;
 }
 
-static enum oh_status
-b_headers_complete(void *context, uint64_t content_length, int chunked)
+static enum oh_status b_headers_complete(void *context, uint64_t content_length,
+					 int chunked)
 {
 	struct counters *c = context;
 	(void)content_length;
@@ -162,10 +153,8 @@ static enum oh_status b_message_complete(void *context)
 	return OH_OK;
 }
 
-static enum oh_status b_trailer(void *context,
-				const char *name,
-				size_t name_len,
-				const char *value,
+static enum oh_status b_trailer(void *context, const char *name,
+				size_t name_len, const char *value,
 				size_t value_len)
 {
 	struct counters *c = context;
@@ -244,11 +233,7 @@ static size_t build_typical(unsigned char *out, size_t cap)
 	size_t len =
 		append_fmt(out, cap, 0, "GET /api/items?id=42 HTTP/1.1\r\n");
 	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-		len = append_fmt(out,
-				 cap,
-				 len,
-				 "%s: value-%02u\r\n",
-				 names[i],
+		len = append_fmt(out, cap, len, "%s: value-%02u\r\n", names[i],
 				 (unsigned)i);
 	}
 	return append_bytes(out, cap, len, "\r\n", 2);
@@ -266,17 +251,15 @@ static struct bench_result bench_typical_16_headers(void)
 
 static struct bench_result bench_large_headers(void)
 {
-	/* Eight 8000-byte header lines give 64000 bytes of header data, just under
-     * the default 65536-byte total limit. */
+	/* Eight 8000-byte header lines give 64000 bytes of header data, just
+	 * under the default 65536-byte total limit. */
 	enum { LINES = 8, LINE_LEN = 8000 };
 	size_t cap = 16 + (size_t)LINES * (LINE_LEN + 2) + 2 + 1;
 	unsigned char *input = xmalloc(cap);
 	size_t len = append_fmt(input, cap, 0, "GET / HTTP/1.1\r\n");
 	for (unsigned i = 0; i < LINES; i++) {
 		len = append_bytes(input, cap, len, "X-Large: ", 9);
-		len = append_fill(input,
-				  cap,
-				  len,
+		len = append_fill(input, cap, len,
 				  (unsigned char)('a' + (int)(i % 26)),
 				  LINE_LEN - 9);
 		len = append_bytes(input, cap, len, "\r\n", 2);
@@ -292,9 +275,7 @@ static struct bench_result bench_fixed_body(void)
 	enum { BODY = 65536 };
 	size_t cap = 128 + BODY;
 	unsigned char *input = xmalloc(cap);
-	size_t len = append_fmt(input,
-				cap,
-				0,
+	size_t len = append_fmt(input, cap, 0,
 				"POST /upload HTTP/1.1\r\n"
 				"Content-Length: %d\r\n\r\n",
 				BODY);
@@ -309,9 +290,7 @@ static struct bench_result bench_chunked_body(void)
 	enum { BODY = 65536, CHUNK = 1024 };
 	size_t cap = 128 + BODY + (BODY / CHUNK) * 8 + 16;
 	unsigned char *input = xmalloc(cap);
-	size_t len = append_fmt(input,
-				cap,
-				0,
+	size_t len = append_fmt(input, cap, 0,
 				"POST /upload HTTP/1.1\r\n"
 				"Transfer-Encoding: chunked\r\n\r\n");
 	for (unsigned i = 0; i < BODY / CHUNK; i++) {
@@ -386,12 +365,8 @@ int main(int argc, char **argv)
 	printf("compiler: %s\n", compiler_description());
 	printf("optimization: %s\n", optimization_status());
 	printf("runs: %d (median)\n", runs);
-	printf("%-20s %12s %12s %14s %12s\n",
-	       "benchmark",
-	       "median_ms",
-	       "requests",
-	       "requests/s",
-	       "MB/s");
+	printf("%-20s %12s %12s %14s %12s\n", "benchmark", "median_ms",
+	       "requests", "requests/s", "MB/s");
 
 	for (size_t b = 0; b < sizeof(benchmarks) / sizeof(benchmarks[0]);
 	     b++) {
@@ -401,9 +376,7 @@ int main(int argc, char **argv)
 			last = benchmarks[b].run();
 			seconds[run] = last.seconds;
 		}
-		qsort(seconds,
-		      (size_t)runs,
-		      sizeof(seconds[0]),
+		qsort(seconds, (size_t)runs, sizeof(seconds[0]),
 		      compare_double);
 		double median = seconds[runs / 2];
 		double requests_per_sec =
@@ -411,11 +384,8 @@ int main(int argc, char **argv)
 		double mb_per_sec =
 			median > 0.0 ? (double)last.bytes / median / 1e6 : 0.0;
 		printf("%-20s %12.3f %12llu %14.0f %12.2f\n",
-		       benchmarks[b].name,
-		       median * 1000.0,
-		       last.requests,
-		       requests_per_sec,
-		       mb_per_sec);
+		       benchmarks[b].name, median * 1000.0, last.requests,
+		       requests_per_sec, mb_per_sec);
 		if (last.checksum == 0)
 			fail("benchmark checksum is zero");
 	}
