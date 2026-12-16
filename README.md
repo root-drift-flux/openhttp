@@ -177,6 +177,12 @@ docs/                         design, testing and benchmark documentation
 LICENSE                       Unlicense text
 ```
 
+## Needs improvement
+
+- The project does not set hardening flags such as `-fstack-protector-strong`, `-D_FORTIFY_SOURCE=3`, or RELRO. Consumers should choose hardening flags for their own builds; FORTIFY also requires optimization.
+- The `UINT32_MAX` line-limit path (a 4 GiB line buffer) is not exercised on 32-bit systems; allocation-failure tests cover its failure behavior instead.
+- Windows and macOS behavior is validated only by CI, not on the development machine.
+
 ## Documentation
 
 - [docs/DESIGN.md](docs/DESIGN.md): grammar, state machine, limits, error offsets
