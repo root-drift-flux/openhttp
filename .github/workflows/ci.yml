@@ -84,8 +84,8 @@ jobs:
             echo "no line coverage figure for openhttp.c" >&2
             exit 1
           fi
-          if ! awk -v p="$percent" 'BEGIN { exit !(p > 0) }'; then
-            echo "library line coverage is ${percent}%" >&2
+          if ! awk -v p="$percent" 'BEGIN { exit !(p >= 95) }'; then
+            echo "library line coverage is ${percent}%, below 95%" >&2
             exit 1
           fi
           echo "library line coverage: ${percent}%"
@@ -121,7 +121,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Run bounded fuzzing
-        run: make fuzz FUZZ_CC=clang FUZZ_TIME=5
+        run: make fuzz FUZZ_CC=clang FUZZ_TIME=60
 
   package-consumer:
     runs-on: ubuntu-latest
