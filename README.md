@@ -161,8 +161,7 @@ target_link_libraries(your_target PRIVATE openhttp::openhttp)
 ```
 
 `tests/package` contains a C11 and a C++11 consumer that parse a request through
-the installed package. The CI workflow has a job that builds them. That job has
-not run on hosted runners yet.
+the installed package. The CI workflow builds and runs them on hosted runners.
 
 ## Repository layout
 
