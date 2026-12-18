@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(openhttp VERSION 2.0.0 LANGUAGES C)
+project(openhttp VERSION 2.1.0 LANGUAGES C)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
