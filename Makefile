@@ -14,6 +14,10 @@ else
 WERROR_FLAGS =
 endif
 
+# Stack protection for this project's own test binaries. The shipped library
+# is built without it, so consumers choose hardening flags for their builds.
+HARDEN_CFLAGS = -fstack-protector-strong
+
 FORMAT_SOURCES = openhttp.c openhttp.h openhttp_internal.h \
 	tests/test_openhttp.c tests/stress_openhttp.c \
 	fuzz/fuzz_openhttp.c bench/bench_openhttp.c \
@@ -44,13 +48,13 @@ openhttp.o: openhttp.c openhttp.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WERROR_FLAGS) -c -o $@ $<
 
 tests/openhttp_test.o: openhttp.c openhttp.h openhttp_internal.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(WERROR_FLAGS) -DOPENHTTP_TESTING -I. -c -o $@ openhttp.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HARDEN_CFLAGS) $(WERROR_FLAGS) -DOPENHTTP_TESTING -I. -c -o $@ openhttp.c
 
 tests/test_openhttp.o: tests/test_openhttp.c openhttp.h openhttp_internal.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(WERROR_FLAGS) -DOPENHTTP_TESTING -I. -c -o $@ $<
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HARDEN_CFLAGS) $(WERROR_FLAGS) -DOPENHTTP_TESTING -I. -c -o $@ $<
 
 tests/stress_openhttp.o: tests/stress_openhttp.c openhttp.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(WERROR_FLAGS) -I. -c -o $@ $<
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(HARDEN_CFLAGS) $(WERROR_FLAGS) -I. -c -o $@ $<
 
 $(TEST_TARGET): $(TEST_OBJS)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(TEST_OBJS) $(LDLIBS)

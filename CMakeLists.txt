@@ -31,6 +31,15 @@ function(openhttp_enable_warnings target)
     endif()
 endfunction()
 
+# Stack protection for this project's own test binaries. The shipped library
+# is built without it, so consumers choose hardening flags for their builds.
+# MSVC enables /GS stack checks by default.
+function(openhttp_enable_hardening target)
+    if(NOT MSVC)
+        target_compile_options(${target} PRIVATE -fstack-protector-strong)
+    endif()
+endfunction()
+
 add_library(openhttp STATIC openhttp.c)
 add_library(openhttp::openhttp ALIAS openhttp)
 target_compile_features(openhttp PUBLIC c_std_11)
@@ -54,6 +63,7 @@ if(OPENHTTP_BUILD_TESTS)
     target_compile_definitions(test_openhttp PRIVATE OPENHTTP_TESTING)
     target_include_directories(test_openhttp PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     openhttp_enable_warnings(test_openhttp)
+    openhttp_enable_hardening(test_openhttp)
     add_test(NAME parser_unit COMMAND test_openhttp)
 
     if(OPENHTTP_BUILD_STRESS)
@@ -61,6 +71,7 @@ if(OPENHTTP_BUILD_TESTS)
         target_compile_features(test_openhttp_stress PRIVATE c_std_11)
         target_link_libraries(test_openhttp_stress PRIVATE openhttp::openhttp)
         openhttp_enable_warnings(test_openhttp_stress)
+        openhttp_enable_hardening(test_openhttp_stress)
         add_test(NAME parser_stress COMMAND test_openhttp_stress)
     endif()
 endif()

@@ -179,7 +179,13 @@ LICENSE                       Unlicense text
 
 ## Needs improvement
 
-- The project does not set hardening flags such as `-fstack-protector-strong`, `-D_FORTIFY_SOURCE=3`, or RELRO. Consumers should choose hardening flags for their own builds; FORTIFY also requires optimization.
+- The test binaries are built with `-fstack-protector-strong`; MSVC enables
+  `/GS` by default. The shipped library, the benchmark and the fuzz harness
+  are left without it: consumers choose flags for the library,
+  `docs/BENCHMARKS.md` pins the benchmark flags, and the fuzz harness already
+  builds with AddressSanitizer and UBSan. `-D_FORTIFY_SOURCE` is not set
+  because it requires optimization, and RELRO (`-Wl,-z,relro,-z,now`) is not
+  set because it requires GNU ld.
 - The `UINT32_MAX` line-limit path (a 4 GiB line buffer) is not exercised on 32-bit systems; allocation-failure tests cover its failure behavior instead.
 - Windows and macOS behavior is validated only by CI, not on the development machine.
 
