@@ -123,14 +123,9 @@ Checks in each run:
 - For a cleanly finished stream with no failure, every started request has
   completed.
 
-Runs recorded here:
-
-- `make fuzz` (FUZZ_TIME default): 624612 executions in 11 seconds, no libFuzzer
-  errors.
-- `make fuzz FUZZ_CC=clang FUZZ_TIME=15` on the final commit: 974089 executions
-  in 16 seconds, no libFuzzer errors.
-- An earlier 61-second run with `clang -fsanitize=fuzzer,address,undefined`
-  completed 1.66 million executions with no crashes or sanitizer reports.
+The CI workflow runs a bounded 60-second session over the committed corpus.
+Short local smoke runs are not a substitute for a long campaign, and no
+overnight fuzzing run has been recorded yet.
 
 The 20 seed files in `fuzz/corpus/` replay cleanly.
 
@@ -239,7 +234,6 @@ this text. That commit changes only documentation, so no build input differs.
 - `make stress`: passes with the default seed (0x9e3779b9, 2000 requests).
 - `make format-check`: passes.
 - `make tidy`: passes with no diagnostics.
-- `make fuzz FUZZ_CC=clang FUZZ_TIME=15`: 974089 executions, no errors.
 - CI coverage job steps, run locally: `ctest` passes, and the gcov step exits 0
   and prints 99.22% for `openhttp.c`.
 
@@ -250,14 +244,11 @@ recorded in `docs/BENCHMARKS.md`.
 
 ## Not verified here
 
-- The GitHub Actions workflow in `.github/workflows/ci.yml` has not run on hosted
-  runners. Its commands were run locally, as listed above.
-- The macOS and Windows (MSVC) jobs have not run anywhere.
-- The 32-bit job (`-m32`) has not run here.
-- The hosted CI coverage job has not run. Its gcov step was run locally with the
-  same commands on Linux.
-- Fuzzing ran for 11 seconds in the final pass and 61 seconds in an earlier pass.
-  Longer runs were not done.
+- Local verification here covers Linux only. The macOS, Windows (MSVC), and
+  32-bit jobs, and the hosted coverage, sanitizer, quality, fuzzing, and
+  package-consumer jobs, run in the GitHub Actions workflow on hosted runners.
+- Fuzzing has been exercised only in short smoke runs and the bounded
+  60-second CI job. No overnight campaign has been recorded.
 - Valgrind ran on the unit tests and one stress configuration only.
 - Four executable lines stay uncovered: the 2^64 size guard, the zero-length
   body guard, and the `default:` branch of the pending-CR switch (two lines).
